@@ -1,0 +1,17 @@
+[Unit]
+Description=Live Archive Dashboard
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/live-archive
+EnvironmentFile=/root/live-archive/.env
+ExecStart=/root/live-archive/venv/bin/python3 -m live_archive.dashboard
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

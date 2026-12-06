@@ -1,0 +1,11 @@
+[Unit]
+Description=Resumo semanal de operacao do Live Archive
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/home/ubuntu/live-archive
+EnvironmentFile=/home/ubuntu/live-archive/.env
+ExecStart=/home/ubuntu/live-archive/venv/bin/python -m live_archive.weekly_report

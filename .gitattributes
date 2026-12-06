@@ -1,0 +1,11 @@
+/.gitattributes text eol=lf
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.service text eol=lf
+*.timer text eol=lf
+fbns_listener/*.js text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.example text eol=lf
+*.yml text eol=lf
+*.toml text eol=lf

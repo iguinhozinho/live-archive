@@ -1,0 +1,60 @@
+# Configuracoes locais e credenciais
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+instagram_accounts.json
+rclone.conf
+# Ambientes, caches e builds
+venv/
+.venv/
+.venv-test/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage/
+*.pyc
+*.pyo
+*.pyd
+session.json
+sessions/
+cookies/*
+!cookies/README.md
+cookies.txt
+cookies.*.txt
+fbns_listener/auth_session.json
+fbns_listener/node_modules/
+# Dados de execucao e artefatos de captura
+/logs/
+/downloads/
+/data/
+/frontend/dist/
+*.m4s
+*.part
+*.mkv
+*.mp4
+*.webm
+node_modules/
+*.egg-info/
+
+fotos-peguei-site-*/
+
+# Agent/AI metadata
+.agents/
+.codex/
+.DS_Store
+Thumbs.db
+
+# Operational State & Locks
+*.lock
+!uv.lock
+!Pipfile.lock
+!poetry.lock
+!yarn.lock

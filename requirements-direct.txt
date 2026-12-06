@@ -1,0 +1,11 @@
+# Direct runtime dependency ranges. Regenerate requirements.txt with uv; do not
+# install this input file in Docker or production.
+instagrapi[curl]>=3.2.26,<4
+curl_adapter>=1.2.3,<2
+curl_cffi>=0.16.0,<0.17
+yt-dlp>=2026.11.23,<2027
+python-telegram-bot>=22.8,<23
+python-dotenv>=1.2.2,<2
+requests>=2.34.2,<3
+celery>=5.6.3,<6
+redis>=8.0.1,<9

@@ -1,0 +1,37 @@
+{
+  "accounts": [
+    {
+      "label": "primary",
+      "username": "COLE_AQUI_USUARIO",
+      "password": "COLE_AQUI_SENHA",
+      "session_id": "COLE_AQUI_SESSION_ID",
+      "session_file": "/data/sessions/primary.json",
+      "cookies_file": "/data/cookies/instagram.txt",
+      "enabled": true,
+      "private_api_enabled": false,
+      "role": "capture"
+    },
+    {
+      "label": "backup1",
+      "username": "COLE_AQUI_USUARIO_BACKUP_1",
+      "password": "COLE_AQUI_SENHA",
+      "session_id": "COLE_AQUI_SESSION_ID",
+      "session_file": "/data/sessions/backup1.json",
+      "cookies_file": "/data/cookies/instagram.txt",
+      "enabled": true,
+      "private_api_enabled": false,
+      "role": "capture"
+    },
+    {
+      "label": "backup2",
+      "username": "COLE_AQUI_USUARIO_BACKUP_2",
+      "password": "COLE_AQUI_SENHA",
+      "session_id": "COLE_AQUI_SESSION_ID",
+      "session_file": "/data/sessions/backup2.json",
+      "cookies_file": "/data/cookies/instagram.txt",
+      "enabled": true,
+      "private_api_enabled": false,
+      "role": "notification_only"
+    }
+  ]
+}

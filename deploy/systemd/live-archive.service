@@ -1,0 +1,16 @@
+[Unit]
+Description=Live Archive
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/live-archive
+EnvironmentFile=/root/live-archive/.env
+ExecStart=/root/live-archive/venv/bin/python -m live_archive.main
+Restart=always
+RestartSec=120
+
+[Install]
+WantedBy=multi-user.target

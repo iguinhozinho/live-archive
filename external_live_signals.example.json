@@ -1,0 +1,52 @@
+{
+  "providers": [
+    {
+      "name": "apify-instagram-live-checker",
+      "enabled": false,
+      "method": "POST",
+      "url": "https://api.apify.com/v2/acts/seemuapps~instagram-live-checker/run-sync-get-dataset-items?format=json&clean=true",
+      "headers": {
+        "Authorization": "Bearer ${APIFY_API_TOKEN}"
+      },
+      "body": {
+        "usernames": ["{username}"],
+        "maxItems": 1
+      },
+      "live_paths": ["0.isLive"],
+      "identifier_paths": [
+        "0.rawBroadcast.dash_playback_url",
+        "0.rawBroadcast.dash_abr_playback_url"
+      ],
+      "require_identifier": true,
+      "require_instagram_manifest": true,
+      "positive_values": [true]
+    },
+    {
+      "name": "api-propria-exemplo",
+      "enabled": false,
+      "method": "GET",
+      "url": "https://api.exemplo.com/instagram/{username}/live",
+      "headers": {
+        "Authorization": "Bearer ${MINHA_API_TOKEN}"
+      },
+      "live_paths": [
+        "is_live",
+        "data.live",
+        "user.broadcast_status"
+      ],
+      "identifier_paths": [
+        "dash_playback_url",
+        "dash_abr_playback_url",
+        "broadcast_id",
+        "data.live_identifier"
+      ],
+      "positive_values": [
+        true,
+        "true",
+        "live",
+        "active",
+        "broadcasting"
+      ]
+    }
+  ]
+}

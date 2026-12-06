@@ -1,0 +1,18 @@
+[Unit]
+Description=Live Archive Telegram Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/live-archive
+EnvironmentFile=-/root/live-archive/.env
+ExecStart=/root/live-archive/venv/bin/python -m live_archive.telegram_bot
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

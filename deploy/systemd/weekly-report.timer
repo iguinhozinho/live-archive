@@ -1,0 +1,11 @@
+[Unit]
+Description=Timer semanal para envio de resumo operacional
+
+[Timer]
+OnCalendar=Sun *-*-* 09:00:00
+RandomizedDelaySec=0
+Persistent=true
+Unit=weekly-report.service
+
+[Install]
+WantedBy=timers.target
