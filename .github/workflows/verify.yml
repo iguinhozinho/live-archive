@@ -114,14 +114,15 @@ jobs:
             sleep 1
           done
           exit 1
-      - name: Run offline tests
+      - name: Run offline tests and operational self-test
         run: |
-          docker run --rm --network none --tmpfs /data:uid=1000,gid=1000 \
-            --mount "type=bind,src=$RUNNER_TEMP/live-archive-export,dst=/source,readonly" \
-            --workdir /source -e PYTHONPATH=/source/src \
-            live-archive-ci python -m unittest discover -q
-      - name: Run operational self-test
-        run: docker run --rm --network none --tmpfs /data:uid=1000,gid=1000 live-archive-ci python -m live_archive.selftest
+          runner=(
+            docker run --rm --network none --tmpfs /data:uid=1000,gid=1000
+            --mount "type=bind,src=$RUNNER_TEMP/live-archive-export,dst=/source,readonly"
+            --workdir /source -e PYTHONPATH=/source/src live-archive-ci
+          )
+          "${runner[@]}" python -m unittest discover -q
+          "${runner[@]}" python -m live_archive.selftest
       - name: Exercise synthetic DASH capture and archive
         run: docker run --rm --network none --tmpfs /data:uid=1000,gid=1000 -e RUN_CAPTURE_ARCHIVE_TEST=1 live-archive-ci python -m unittest tests.test_capture_archive -v
       - name: Verify dashboard assets are served
