@@ -98,3 +98,7 @@ npm --prefix frontend run build
 ```
 
 O teste sintético não usa contas reais nem valida Instagram, push ou Drive. Veja [as referências técnicas](UPSTREAMS.md) e o [checklist de lançamento](RELEASE_CHECKLIST.md).
+
+## Licença
+
+O código do Live Archive é distribuído sob a [licença MIT](LICENSE). As dependências mantêm suas próprias licenças. Esta licença não se aplica às gravações.
