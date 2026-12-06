@@ -118,7 +118,8 @@ jobs:
         run: |
           docker run --rm --network none --tmpfs /data:uid=1000,gid=1000 \
             --mount "type=bind,src=$RUNNER_TEMP/live-archive-export,dst=/source,readonly" \
-            --workdir /source -e PYTHONPATH=/source/src +            live-archive-ci python -m unittest discover -q
+            --workdir /source -e PYTHONPATH=/source/src \
+            live-archive-ci python -m unittest discover -q
       - name: Run operational self-test
         run: docker run --rm --network none --tmpfs /data:uid=1000,gid=1000 live-archive-ci python -m live_archive.selftest
       - name: Exercise synthetic DASH capture and archive
