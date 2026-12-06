@@ -1,6 +1,6 @@
 # Live Archive
 
-Grave lives autorizadas do Instagram em um servidor próprio e acompanhe tudo pelo navegador. Você pode começar só com a gravação local; Telegram e Google Drive são opcionais.
+Grave lives do Instagram no seu servidor e acompanhe as gravações pelo painel web. Telegram e Google Drive são opcionais.
 
 ## Instalação rápida
 
