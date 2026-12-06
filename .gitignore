@@ -58,3 +58,4 @@ Thumbs.db
 !Pipfile.lock
 !poetry.lock
 !yarn.lock
+/RELEASE_CHECKLIST.md

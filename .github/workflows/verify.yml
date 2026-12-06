@@ -55,7 +55,7 @@ jobs:
           test -f "$export_dir/tests/test_uploader.py"
           test -f "$export_dir/src/live_archive/compose_security.py"
           test -f "$export_dir/pyproject.toml"
-          test -f "$export_dir/UPSTREAMS.md"
+          test -f "$export_dir/docs/upstreams.md"
           test -f "$export_dir/frontend/src/status_labels.js"
           test -f "$export_dir/frontend/tests/status_labels.test.js"
           test -f "$export_dir/requirements-direct.txt"

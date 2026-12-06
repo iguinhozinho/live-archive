@@ -92,7 +92,7 @@ npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
-O teste sintético não usa contas reais nem valida Instagram, push ou Drive. Veja [as referências técnicas](UPSTREAMS.md) e o [checklist de lançamento](RELEASE_CHECKLIST.md).
+O teste sintético não usa contas reais nem valida Instagram, push ou Drive. Veja [as referências técnicas](docs/upstreams.md).
 
 ## Licença
 

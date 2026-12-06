@@ -42,7 +42,8 @@ class PublicExportTests(unittest.TestCase):
             scripts_dir.mkdir(parents=True)
             shutil.copy2(ROOT / "scripts" / "export_public.py", scripts_dir / "export_public.py")
             (source / "README.md").write_text("# Public export test\n", encoding="utf-8")
-            (source / "UPSTREAMS.md").write_text("# Upstream research\n", encoding="utf-8")
+            (source / "docs").mkdir()
+            (source / "docs/upstreams.md").write_text("# Upstream research\n", encoding="utf-8")
             (source / "requirements-direct.txt").write_text("yt-dlp>=2026.11.23\n", encoding="utf-8")
             (source / "src" / "live_archive").mkdir(parents=True)
             (source / "src" / "live_archive" / "main.py").write_text("# application\n", encoding="utf-8")
@@ -62,7 +63,7 @@ class PublicExportTests(unittest.TestCase):
                     export_public.subprocess,
                     "check_output",
                     return_value=(
-                        b"README.md\0UPSTREAMS.md\0requirements-direct.txt\0"
+                        b"README.md\0docs/upstreams.md\0requirements-direct.txt\0"
                         b"src/live_archive/main.py\0scratch.py\0"
                         b"frontend/src/status_labels.js\0frontend/tests/status_labels.test.js\0"
                         b"scripts/export_public.py\0"
@@ -75,7 +76,7 @@ class PublicExportTests(unittest.TestCase):
             self.assertIn("--exclude-standard", list_files.call_args.args[0])
             self.assertTrue((destination / "requirements-direct.txt").is_file())
             self.assertTrue((destination / "README.md").is_file())
-            self.assertTrue((destination / "UPSTREAMS.md").is_file())
+            self.assertTrue((destination / "docs/upstreams.md").is_file())
             self.assertTrue((destination / "src" / "live_archive" / "main.py").is_file())
             self.assertFalse((destination / "scratch.py").exists())
             self.assertTrue((destination / "frontend" / "src" / "status_labels.js").is_file())
