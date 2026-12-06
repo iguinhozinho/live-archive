@@ -10,7 +10,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 TOP_LEVEL = {
     ".dockerignore", ".env.example", ".gitattributes", ".gitignore",
-    "Dockerfile", "README.md", "docker-compose.yml", "pyproject.toml", "requirements-direct.txt", "requirements.txt",
+    "Dockerfile", "README.md", "README.en.md", "docker-compose.yml", "pyproject.toml", "requirements-direct.txt", "requirements.txt",
     "external_live_signals.example.json", "instagram_accounts.json.example",
     "safe-deploy.sh", "ops_check.sh",
     "deploy.sh", "deploy-dashboard.sh", "install-ttyd.sh",

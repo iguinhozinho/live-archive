@@ -1,5 +1,7 @@
 # Live Archive
 
+Português · [English](README.en.md)
+
 Grave lives do Instagram no seu servidor e acompanhe as gravações pelo painel web.
 
 ## Instalação rápida
