@@ -85,7 +85,7 @@ def test_placeholder_accounts_do_not_pass_validation() -> None:
             config.YTDLP_COOKIES_FROM_BROWSER = original_browser
 
     _assert(
-        any("credenciais reais" in issue for issue in issues),
+        any("credenciais utilizaveis" in issue.lower() for issue in issues),
         "contas placeholder nao podem passar na validacao runtime",
     )
 

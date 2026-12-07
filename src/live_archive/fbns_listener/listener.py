@@ -429,13 +429,13 @@ def run() -> None:
                 LOGGER.warning("FBNS conectado ao MQTT, mas registro de push sem confirmacao; estado degradado.")
             else:
                 LOGGER.info("FBNS conectado passivamente ao MQTT com registro de push provisionado.")
-            retry_delay = 5
             while True:
                 try:
                     client.fbns_read_once()
                 except TimeoutError:
                     if not fbns.ping():
                         raise ConnectionError("FBNS heartbeat nao foi confirmado")
+                retry_delay = 5
                 _write_connection_heartbeat(state)
         except Exception as exc:
             mqtt_credentials_rejected = _mqtt_credentials_rejected(exc)

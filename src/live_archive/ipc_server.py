@@ -38,8 +38,6 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
             return
 
         message = data.decode("utf-8").strip()
-        log.info("Recebido evento IPC: %s", message)
-
         event_data = json.loads(message)
 
         if event_data.get("event") == "LIVE_START":
@@ -51,8 +49,8 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
                 log.info("Enfileirando download da live de %s via IPC...", target)
                 _enqueue_download(target, live_identifier=live_identifier, trigger_source="fbns")
 
-    except Exception as e:
-        log.error("Erro ao processar mensagem IPC: %s", e)
+    except Exception as exc:
+        log.error("Erro ao processar mensagem IPC (%s).", type(exc).__name__)
     finally:
         writer.close()
         try:

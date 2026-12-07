@@ -454,9 +454,9 @@ def _download_pair_batch(
     pairs: tuple[tuple[LiveDashManifest, DashSegmentPair], ...],
     video_path: Path,
     audio_path: Path,
-) -> tuple[int, list[Fraction]]:
+) -> tuple[int, list[Fraction], list[Fraction]]:
     if not pairs:
-        return 0, []
+        return 0, [], []
 
     jobs: dict[Fraction, tuple[object, object]] = {}
     with ThreadPoolExecutor(max_workers=min(8, len(pairs) * 2)) as executor:
@@ -468,6 +468,7 @@ def _download_pair_batch(
 
         written = 0
         missing: list[Fraction] = []
+        completed: list[Fraction] = []
         for _manifest, pair in pairs:
             video_future, audio_future = jobs[pair.position]
             video_data, video_error = video_future.result()
@@ -487,7 +488,8 @@ def _download_pair_batch(
             with audio_path.open("ab") as audio_file:
                 audio_file.write(audio_data)
             written += 1
-    return written, missing
+            completed.append(pair.position)
+    return written, missing, completed
 
 
 def _mux_tracks(video_path: Path, audio_path: Path, output_path: Path) -> tuple[bool, str]:
@@ -613,8 +615,12 @@ def record_live_mpd(
                 batch = tuple(pending[:4])
                 del pending[:4]
                 report["pairs_attempted"] += len(batch)
-                written, missing = _download_pair_batch(batch, video_path, audio_path)
+                written, missing, completed = _download_pair_batch(batch, video_path, audio_path)
                 report["pairs_written"] += written
+                completed_values = {str(position) for position in completed}
+                report["missing_positions"] = [
+                    value for value in report["missing_positions"] if value not in completed_values
+                ]
                 for position in missing:
                     seen_positions.discard(position)
                     value = str(position)
@@ -692,9 +698,10 @@ def record_live_mpd(
             log.error("Nao foi possivel muxar os segmentos DASH (%s); artefatos mantidos em %s.", mux_reason, work_dir)
             return CaptureOutcome(True, started, None, report_path, work_dir, f"mux_failed: {mux_reason}")
         log.info(
-            "Captura DASH segmentada concluida: %s; pares=%s/%s; motivo=%s.",
+            "Captura DASH segmentada concluida: %s; pares_salvos=%s; posicoes_sem_recuperacao=%s; tentativas_de_download=%s; motivo=%s.",
             output_path.name,
             report["pairs_written"],
+            len(report["missing_positions"]),
             report["pairs_attempted"],
             terminal_reason,
         )

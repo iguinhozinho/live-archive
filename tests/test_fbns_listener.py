@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 from live_archive.fbns_listener import listener
 
@@ -225,6 +225,33 @@ class FbnsListenerTests(unittest.TestCase):
         self.assertTrue(listener._mqtt_credentials_rejected(ConnectionError("FBNS MQTT connect failed: 5")))
         self.assertFalse(listener._mqtt_credentials_rejected(ConnectionError("FBNS MQTT connect failed: 3")))
         self.assertFalse(listener._mqtt_credentials_rejected(TimeoutError("timed out")))
+
+    def test_repeated_disconnects_back_off_then_auth_rejection_holds(self):
+        class StopListener(BaseException):
+            pass
+
+        client = Mock()
+        client.fbns_read_once.side_effect = ConnectionError("network lost")
+        with patch.multiple(
+            listener,
+            resolve_notification_session=Mock(return_value=(Path("test.json"), "test")),
+            _session_fingerprint=Mock(return_value="test"),
+            _account_fingerprint=Mock(return_value="test"),
+            _read_auth_state=Mock(return_value={"push_token": "test", "fbns_auth": {"data": "test"}}),
+            _make_client=Mock(return_value=client),
+        ), patch.object(listener, "_connect_passively", side_effect=[
+            Mock(), Mock(), ConnectionError("FBNS MQTT connect failed: 5"),
+        ]) as connect, patch.object(listener, "write_heartbeat") as heartbeat, patch.object(
+            listener.random, "uniform", return_value=0
+        ), patch.object(listener.time, "sleep", side_effect=[None, None, None, StopListener()]) as sleep:
+            with self.assertRaises(StopListener):
+                listener.run()
+
+        self.assertEqual(sleep.call_args_list, [call(5), call(10), call(60), call(60)])
+        self.assertEqual(connect.call_count, 3)
+        heartbeat.assert_called_with(
+            "degraded", {"reason": "fbns_credentials_rejected", "error_type": "ConnectionError"}
+        )
 
     def test_listener_source_has_no_authenticated_or_registration_http_calls(self):
         source = Path(listener.__file__).read_text(encoding="utf-8")

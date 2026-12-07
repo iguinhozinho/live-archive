@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from live_archive.config import (
+    FBNS_ONLY,
     AUTO_RECOVERY_UPLOADS,
     FALLBACK_POLL_INTERVAL,
     FALLBACK_POLL_JITTER_MAX,
@@ -215,18 +216,21 @@ def _handle_fbns_status(health: dict[str, object]) -> bool:
     update_runtime_state(
         fbns_state=state,
         fbns_reason=reason,
-        polling_mode="normal" if active else "fallback_5_min",
+        polling_mode="disabled" if FBNS_ONLY else ("normal" if active else "fallback_5_min"),
     )
     # O motivo pode oscilar durante uma tentativa interna de reconexao. Para o
     # Telegram importa apenas a transicao operacional, nao cada detalhe tecnico.
     alert_state = "active" if active else "degraded"
     if active:
         if transition_alert("fbns_operational", alert_state):
-            notify_fbns_recovered()
+            if FBNS_ONLY:
+                notify_fbns_recovered(push_only=True)
+            else:
+                notify_fbns_recovered()
         _fbns_was_active = True
         return True
     if transition_alert("fbns_operational", alert_state):
-        notify_fbns_down(state, reason, FALLBACK_POLL_INTERVAL)
+        notify_fbns_down(state, reason, 0 if FBNS_ONLY else FALLBACK_POLL_INTERVAL)
     _fbns_was_active = False
     return False
 
@@ -342,6 +346,10 @@ def main(trigger_download_target: str | None = None) -> None:
         except Exception as exc:
             fbns_active = bool(fbns_health.get("active"))
             log.warning("Falha ao registrar estado FBNS (%s).", type(exc).__name__)
+
+        if FBNS_ONLY:
+            log.info("Modo somente FBNS: consultas periodicas desativadas.")
+            return
 
         if fbns_active and not POLL_WHEN_FBNS_ACTIVE:
             log.info("FBNS ativo. Deteccao instantanea funcionando. Polling desativado.")
@@ -480,7 +488,7 @@ def run_loop(trigger_download_target: str | None = None) -> None:
         if trigger_download_target:
             return
         sleep_seconds = loop_sleep_seconds(iteration_started_at)
-        mode = "FBNS ativo" if _fbns_was_active else "FALLBACK LENTO"
+        mode = "somente FBNS" if FBNS_ONLY else ("FBNS ativo" if _fbns_was_active else "FALLBACK LENTO")
         log.info(
             "Aguardando %.0fs ate a proxima verificacao (%s).",
             sleep_seconds,

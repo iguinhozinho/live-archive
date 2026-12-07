@@ -44,15 +44,26 @@ class PublicExportTests(unittest.TestCase):
             (source / "README.md").write_text("# Public export test\n", encoding="utf-8")
             (source / "docs").mkdir()
             (source / "docs/upstreams.md").write_text("# Upstream research\n", encoding="utf-8")
+            (source / "compose.fbns-pilot.yml").write_text("services: {}\n", encoding="utf-8")
             (source / "requirements-direct.txt").write_text("yt-dlp>=2026.11.23\n", encoding="utf-8")
             (source / "src" / "live_archive").mkdir(parents=True)
             (source / "src" / "live_archive" / "main.py").write_text("# application\n", encoding="utf-8")
+            (source / "src" / "live_archive" / "config.py").write_text(
+                'DASHBOARD_ADMIN_PASSWORD = os.getenv("DASHBOARD_ADMIN_PASSWORD", "")\n'
+                'IG_PASSWORD = os.getenv("IG_PASSWORD", "")\n',
+                encoding="utf-8",
+            )
             (source / "scratch.py").write_text("# not part of the application\n", encoding="utf-8")
             (source / "frontend" / "src").mkdir(parents=True)
             (source / "frontend" / "src" / "status_labels.js").write_text("export {};\n", encoding="utf-8")
             (source / "frontend" / "tests").mkdir(parents=True)
             (source / "frontend" / "tests" / "status_labels.test.js").write_text("// test\n", encoding="utf-8")
             (source / ".env").write_text("TOKEN=not-for-export\n", encoding="utf-8")
+            pilot_data = source / "data-fbns-pilot" / "config"
+            pilot_data.mkdir(parents=True)
+            (pilot_data / "instagram_accounts.json").write_text(
+                '{"accounts":[{"session_id":"private-session-value"}]}\n', encoding="utf-8"
+            )
             (source / "node_modules").mkdir()
             (source / "node_modules" / "private.txt").write_text("ignored\n", encoding="utf-8")
 
@@ -64,7 +75,8 @@ class PublicExportTests(unittest.TestCase):
                     "check_output",
                     return_value=(
                         b"README.md\0docs/upstreams.md\0requirements-direct.txt\0"
-                        b"src/live_archive/main.py\0scratch.py\0"
+                        b"compose.fbns-pilot.yml\0data-fbns-pilot/config/instagram_accounts.json\0"
+                        b"src/live_archive/main.py\0src/live_archive/config.py\0scratch.py\0"
                         b"frontend/src/status_labels.js\0frontend/tests/status_labels.test.js\0"
                         b"scripts/export_public.py\0"
                     ),
@@ -75,13 +87,16 @@ class PublicExportTests(unittest.TestCase):
             self.assertIn("--others", list_files.call_args.args[0])
             self.assertIn("--exclude-standard", list_files.call_args.args[0])
             self.assertTrue((destination / "requirements-direct.txt").is_file())
+            self.assertTrue((destination / "compose.fbns-pilot.yml").is_file())
             self.assertTrue((destination / "README.md").is_file())
             self.assertTrue((destination / "docs/upstreams.md").is_file())
             self.assertTrue((destination / "src" / "live_archive" / "main.py").is_file())
+            self.assertTrue((destination / "src" / "live_archive" / "config.py").is_file())
             self.assertFalse((destination / "scratch.py").exists())
             self.assertTrue((destination / "frontend" / "src" / "status_labels.js").is_file())
             self.assertTrue((destination / "frontend" / "tests" / "status_labels.test.js").is_file())
             self.assertFalse((destination / ".env").exists())
+            self.assertFalse((destination / "data-fbns-pilot").exists())
             self.assertFalse((destination / "node_modules").exists())
             self.assertFalse((destination / ".git").exists())
 
@@ -93,6 +108,9 @@ class PublicExportTests(unittest.TestCase):
             "telegram_token": "123456789:AA" + "B" * 35,
             "aws_key": "AKIA" + "C" * 16,
             "instagram_session": "sessionid=" + "d" * 40,
+            "instagram_env_session": "IG_SESSION_ID=" + "test-session-token-value-" + "e" * 30,
+            "instagram_password": "IG_PASSWORD=" + "not-for-public-release",
+            "hardcoded_dashboard_password": 'DASHBOARD_ADMIN_PASSWORD = "not-for-public-release"',
         }
 
         for label, secret in samples.items():

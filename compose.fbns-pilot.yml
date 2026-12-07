@@ -1,0 +1,76 @@
+name: live-archive-fbns-pilot
+
+x-app: &app
+  build: .
+  image: live-archive-fbns-pilot:local
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment:
+    TARGETS: ${PILOT_TARGET:?set PILOT_TARGET to a test profile}
+    FBNS_ONLY: "true"
+    FBNS_ACCOUNT_DATA_ROOT: /data
+    FBNS_STRICT_TARGET_MATCH: "true"
+    CELERY_BROKER_URL: redis://redis:6379/0
+    INSTAGRAM_ACCOUNTS_FILE: /data/config/instagram_accounts.json
+  volumes:
+    - ./data-fbns-pilot:/data
+    - ipc:/tmp/ipc
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    user: redis
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [queue:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+  dashboard:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      TARGETS: ${PILOT_TARGET:?set PILOT_TARGET to a test profile}
+      FBNS_ONLY: "true"
+      FBNS_ACCOUNT_DATA_ROOT: /data
+      FBNS_STRICT_TARGET_MATCH: "true"
+      CELERY_BROKER_URL: redis://redis:6379/0
+      INSTAGRAM_ACCOUNTS_FILE: /data/config/instagram_accounts.json
+      DASHBOARD_BIND_HOST: 0.0.0.0
+      DASHBOARD_PORT: "8080"
+      DASHBOARD_ADMIN_PASSWORD: ${PILOT_DASHBOARD_PASSWORD:?set PILOT_DASHBOARD_PASSWORD}
+      LOG_FILE: /data/logs/dashboard.log
+      LOG_ROTATION_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${PILOT_DASHBOARD_PORT:-18080}:8080"
+    command: ["python", "-m", "live_archive.dashboard"]
+    depends_on:
+      redis:
+        condition: service_healthy
+  ipc-server:
+    <<: *app
+    restart: unless-stopped
+    command: ["python", "-m", "live_archive.ipc_server"]
+    depends_on:
+      redis:
+        condition: service_healthy
+  worker:
+    <<: *app
+    restart: unless-stopped
+    command: ["celery", "-A", "live_archive.tasks", "worker", "--pool=threads", "--concurrency=1"]
+    depends_on:
+      redis:
+        condition: service_healthy
+  fbns-listener:
+    <<: *app
+    restart: unless-stopped
+    command: ["python", "-m", "live_archive.fbns_listener.listener"]
+    depends_on: [ipc-server, worker]
+
+volumes:
+  queue:
+  ipc:

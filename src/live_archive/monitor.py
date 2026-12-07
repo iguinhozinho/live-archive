@@ -832,9 +832,11 @@ def get_notification_manifest_url(
 ) -> str | None:
     """Resolve um push confirmado usando a conta reservada, sem polling ou rodizio.
 
-    Faz no maximo uma consulta ao story feed e, se ela retornar o ID da live,
-    uma consulta de informacoes do broadcast. Uma URL recebida no push e usada
-    diretamente, sem chamada autenticada.
+    Uma URL recebida no push e usada sem chamada autenticada. Com um ID de
+    broadcast, faz uma consulta de informacoes da live. Sem identificador,
+    resolve o user_id (possivelmente do cache), consulta o story feed uma vez
+    e, se ele retornar apenas um ID, consulta as informacoes da live uma vez.
+    Nunca tenta outras contas, loops ou retries de API neste fluxo.
     """
     if live_identifier and str(live_identifier).startswith(("http://", "https://")):
         return str(live_identifier)

@@ -40,6 +40,7 @@ from live_archive.config import (
     SECONDARY_RECORDER_WAIT_TIMEOUT_SECONDS,
     TARGETS,
     AUTO_RECOVERY_UPLOADS,
+    FBNS_ONLY,
     YTDLP_COOKIES_FILE,
     YTDLP_COOKIES_FROM_BROWSER,
     YTDLP_DOWNLOADER_ARGS,
@@ -47,7 +48,6 @@ from live_archive.config import (
     YTDLP_STALL_CHECK_SECONDS,
     YTDLP_STALL_TIMEOUT_SECONDS,
     ensure_directories,
-    is_placeholder_value,
     validate_configuration,
 )
 from live_archive.instagram_accounts import load_instagram_accounts
@@ -135,26 +135,36 @@ def _check_accounts() -> bool:
         _fail(f"falha ao carregar contas Instagram: {exc}")
         return False
 
-    if not accounts:
-        _fail("nenhuma conta Instagram ativa configurada")
-        return False
+    if FBNS_ONLY:
+        notification_accounts = [
+            account for account in accounts if account.role == "notification_only"
+        ]
+        if len(notification_accounts) != 1:
+            _fail(
+                "FBNS_ONLY exige exatamente uma conta ativa com role=notification_only; "
+                f"encontradas {len(notification_accounts)}"
+            )
+            return False
+        account = notification_accounts[0]
+        if not account.session_file.is_file() or account.session_file.stat().st_size == 0:
+            _fail(f"conta FBNS '{account.label}' sem arquivo de sessao persistente")
+            return False
+        _ok(f"conta de notificacoes pronta para FBNS: {account.label}")
+        return True
 
-    usable = [
-        account
-        for account in accounts
-        if not is_placeholder_value(account.session_id)
-        or (
-            not is_placeholder_value(account.username)
-            and not is_placeholder_value(account.password)
-            and bool(account.username and account.password)
-        )
-    ]
-
+    capture_accounts = [account for account in accounts if account.is_capture_account()]
+    usable = [account for account in capture_accounts if account.is_usable()]
     if not usable:
-        _fail("contas existem, mas nenhuma tem credenciais reais preenchidas")
+        if capture_accounts:
+            _fail("contas de captura existem, mas nenhuma tem sessao utilizavel")
+        else:
+            _fail("nenhuma conta com role=capture; contas notification_only nao fazem polling")
         return False
 
-    _ok(f"{len(usable)}/{len(accounts)} conta(s) Instagram com credenciais reais: " + ", ".join(a.label for a in usable))
+    _ok(
+        f"{len(usable)}/{len(capture_accounts)} conta(s) de captura utilizaveis: "
+        + ", ".join(account.label for account in usable)
+    )
     for account in accounts:
         if account.session_file:
             print(f"     - {account.label}: session_file={account.session_file}")
@@ -312,9 +322,11 @@ def _check_pending_recordings() -> bool:
 
 
 def _check_ipc_socket() -> bool:
+    from live_archive.config import FBNS_ONLY
+
     socket_path = "/tmp/ipc/ig_live_trigger.sock"
     heartbeat_path = "/tmp/ipc/fbns_heartbeat.json"
-    fbns_required = os.getenv("FBNS_REQUIRED", "false").strip().lower() in {"1", "true", "yes"}
+    fbns_required = FBNS_ONLY or os.getenv("FBNS_REQUIRED", "false").strip().lower() in {"1", "true", "yes"}
     if os.name == "nt":
         _warn("checagem de socket IPC pulada no Windows")
         return True
@@ -342,7 +354,11 @@ def _check_ipc_socket() -> bool:
             _warn(message)
             return True
     else:
-        _warn(f"heartbeat FBNS ausente: {heartbeat_path}")
+        message = f"heartbeat FBNS ausente: {heartbeat_path}"
+        if fbns_required:
+            _fail(message)
+            return False
+        _warn(message)
 
     if not os.path.exists(socket_path):
         message = f"socket IPC/FBNS nao encontrado: {socket_path}"
@@ -486,7 +502,7 @@ def main() -> int:
     print(f"AUTO_RECOVERY_UPLOADS={AUTO_RECOVERY_UPLOADS}")
 
     print("\n== Perfil de Captura ==")
-    _check_capture_profile()
+    failed = not _check_capture_profile() or failed
 
     print("\n== Configuracao ==")
     issues = validate_configuration()
@@ -506,8 +522,10 @@ def main() -> int:
     elif YTDLP_COOKIES_FILE.exists() and YTDLP_COOKIES_FILE.stat().st_size > 0:
         _ok(f"cookies.txt existe e nao esta vazio: {YTDLP_COOKIES_FILE}")
     else:
-        failed = True
-        _fail(f"cookies.txt ausente/vazio: {YTDLP_COOKIES_FILE}")
+        _warn(
+            f"cookies.txt ausente: {YTDLP_COOKIES_FILE}; captura por manifesto direto nao precisa dele, "
+            "mas o fallback pelo perfil pode precisar."
+        )
 
     print("\n== Binarios ==")
     failed = not _check_binary("ffmpeg", ["-version"]) or failed

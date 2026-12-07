@@ -8,6 +8,79 @@ from live_archive.instagram_accounts import InstagramAccount
 
 
 class ManifestSingleAccountTests(unittest.TestCase):
+    def test_push_manifest_url_needs_no_instagram_lookup(self):
+        manifest = "https://cdn.example/live.mpd"
+
+        with patch.object(monitor, "load_instagram_accounts") as load_accounts:
+            result = monitor.get_notification_manifest_url(
+                "example_creator", live_identifier=manifest
+            )
+
+        self.assertEqual(result, manifest)
+        load_accounts.assert_not_called()
+
+    def test_push_without_identifier_resolves_from_reserved_account_once(self):
+        manifest = "https://cdn.example/live.mpd"
+        with TemporaryDirectory() as tmp:
+            session_file = Path(tmp) / "notification.json"
+            session_file.write_text("{}", encoding="utf-8")
+            capture_account = Mock(enabled=True, role="capture")
+            notification = InstagramAccount(
+                label="observer",
+                username="observer_user",
+                session_file=session_file,
+                role="notification_only",
+            )
+            client = Mock()
+            client.private_request.return_value = {"dash_abr_playback_url": manifest}
+
+            with patch.object(
+                monitor,
+                "load_instagram_accounts",
+                return_value=[capture_account, notification, capture_account],
+            ), patch.object(monitor, "get_client", return_value=client), patch.object(
+                monitor, "_resolve_user_id", return_value="123456789"
+            ) as resolve_user_id, patch.object(monitor, "get_account_pool") as capture_pool:
+                result = monitor.get_notification_manifest_url("example_creator")
+
+        self.assertEqual(result, manifest)
+        resolve_user_id.assert_called_once_with(client, "example_creator")
+        client.private_request.assert_called_once_with("feed/user/123456789/story/")
+        client.user_info.assert_not_called()
+        client.get_reels_tray_feed.assert_not_called()
+        client.media_get_livestream_info.assert_not_called()
+        capture_pool.assert_not_called()
+
+    def test_push_story_broadcast_id_gets_one_live_info_lookup(self):
+        manifest = "https://cdn.example/live.mpd"
+        with TemporaryDirectory() as tmp:
+            session_file = Path(tmp) / "notification.json"
+            session_file.write_text("{}", encoding="utf-8")
+            notification = InstagramAccount(
+                label="observer",
+                username="observer_user",
+                session_file=session_file,
+                role="notification_only",
+            )
+            client = Mock()
+            client.private_request.return_value = {"broadcast_id": "broadcast-123"}
+            client.media_get_livestream_info.return_value = {
+                "dash_abr_playback_url": manifest
+            }
+
+            with patch.object(
+                monitor, "load_instagram_accounts", return_value=[notification]
+            ), patch.object(monitor, "get_client", return_value=client), patch.object(
+                monitor, "_resolve_user_id", return_value="123456789"
+            ):
+                result = monitor.get_notification_manifest_url("example_creator")
+
+        self.assertEqual(result, manifest)
+        client.private_request.assert_called_once_with("feed/user/123456789/story/")
+        client.media_get_livestream_info.assert_called_once_with("broadcast-123")
+        client.user_info.assert_not_called()
+        client.get_reels_tray_feed.assert_not_called()
+
     def test_manifest_resolution_uses_one_account_and_never_starts_race(self):
         first = Mock(label="first")
         second = Mock(label="second")

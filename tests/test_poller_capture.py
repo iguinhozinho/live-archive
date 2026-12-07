@@ -11,6 +11,25 @@ import live_archive.recovery as recovery
 
 
 class PollerCaptureTests(unittest.TestCase):
+    def test_push_only_never_falls_back_to_periodic_checks(self):
+        for active in (False, True):
+            with self.subTest(active=active), patch.multiple(
+                main, FBNS_ONLY=True, TARGETS=["creator"],
+                ensure_directories=lambda: None, create_lock=lambda: None,
+                remove_lock=lambda: None, is_already_running=lambda: False,
+                validate_runtime_configuration=lambda: [],
+                get_fbns_health=lambda: {"active": active},
+                _handle_fbns_status=lambda _: active,
+            ), patch.object(operational_state, "update_runtime_state"), patch.object(
+                main, "run_daily_health_check"
+            ) as health, patch.object(main, "check_external_live_signal") as external, patch.object(
+                monitor, "is_user_live"
+            ) as poll:
+                main.main()
+                health.assert_not_called()
+                external.assert_not_called()
+                poll.assert_not_called()
+
     def test_enqueue_and_alert_failure_do_not_stop_next_target(self):
         with patch.multiple(
             main, TARGETS=["first", "second"], AUTO_RECOVERY_UPLOADS=False,

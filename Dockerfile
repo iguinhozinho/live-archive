@@ -12,7 +12,6 @@ RUN npm run build
 
 FROM python:3.11-slim
 
-ARG TARGETARCH=amd64
 ARG RCLONE_VERSION=1.76.0
 ARG RCLONE_AMD64_SHA256=b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7
 ARG RCLONE_ARM64_SHA256=ee169016675e23a69d77240565133ff7dbc9b33d16fa8f7053d4af39f1eaeb78
@@ -30,10 +29,11 @@ RUN apt-get update \
 RUN mkdir -p /data/cookies /data/downloads /data/logs /data/sessions /tmp/ipc
 
 RUN set -eu; \
-    case "${TARGETARCH}" in \
+    target_arch="$(dpkg --print-architecture)"; \
+    case "${target_arch}" in \
       amd64) rclone_arch=amd64; rclone_sha256="${RCLONE_AMD64_SHA256}" ;; \
       arm64) rclone_arch=arm64; rclone_sha256="${RCLONE_ARM64_SHA256}" ;; \
-      *) echo "Unsupported Docker architecture for rclone: ${TARGETARCH}" >&2; exit 1 ;; \
+      *) echo "Unsupported Docker architecture for rclone: ${target_arch}" >&2; exit 1 ;; \
     esac; \
     archive="rclone-v${RCLONE_VERSION}-linux-${rclone_arch}.zip"; \
     curl --fail --location --silent --show-error \

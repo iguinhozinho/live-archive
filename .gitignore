@@ -6,6 +6,12 @@
 *.key
 *.p12
 *.pfx
+*.har
+*.apk
+*.aab
+*.sqlite
+*.sqlite3
+*.db
 instagram_accounts.json
 rclone.conf
 # Ambientes, caches e builds
@@ -24,6 +30,8 @@ coverage/
 *.pyo
 *.pyd
 session.json
+*.session
+*.session.json
 sessions/
 cookies/*
 !cookies/README.md
@@ -35,6 +43,7 @@ fbns_listener/node_modules/
 /logs/
 /downloads/
 /data/
+/data-fbns-pilot/
 /frontend/dist/
 *.m4s
 *.part

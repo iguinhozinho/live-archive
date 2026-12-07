@@ -10,7 +10,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 TOP_LEVEL = {
     ".dockerignore", ".env.example", ".gitattributes", ".gitignore",
-    "Dockerfile", "README.md", "README.en.md", "docker-compose.yml", "pyproject.toml", "requirements-direct.txt", "requirements.txt",
+    "Dockerfile", "README.md", "README.en.md", "docker-compose.yml", "compose.fbns-pilot.yml", "pyproject.toml", "requirements-direct.txt", "requirements.txt",
     "external_live_signals.example.json", "instagram_accounts.json.example",
     "safe-deploy.sh", "ops_check.sh",
     "deploy.sh", "deploy-dashboard.sh", "install-ttyd.sh",
@@ -30,6 +30,8 @@ SECRET_PATTERN = re.compile(
     rb"|\b[0-9]{8,12}:AA[A-Za-z0-9_-]{25,}\b"
     rb"|\bAKIA[0-9A-Z]{16}\b"
     rb"|(?i:\bsessionid\s*[=:]\s*['\"]?[A-Za-z0-9%:_-]{32,})"
+    rb"|(?im:^[ \t]*(?:IG_SESSION_ID|INSTAGRAM_SESSION_ID)[ \t]*=[ \t]*['\"]?[A-Za-z0-9%:_-]{20,})"
+    rb"|(?im:^[ \t]*(?:IG_PASSWORD|TELEGRAM_BOT_TOKEN|PILOT_DASHBOARD_PASSWORD|DASHBOARD_ADMIN_PASSWORD)[ \t]*=[ \t]*(?!(?:os\.)?getenv\(|os\.environ\.get\()['\"]?\S{8,})"
 )
 
 

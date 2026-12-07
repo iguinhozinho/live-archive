@@ -109,7 +109,7 @@ services:
     volumes:
       - ${HOST_DATA_DIR:-./data}:/data
       - ipc_sockets:/tmp/ipc
-    # Use loopback por padrao; a VPS pode optar por publicar com senha em 0.0.0.0.
+    # Mantenha a porta do host em loopback; use tunel privado para acesso remoto.
     ports:
       - "${DASHBOARD_HOST_BIND:-127.0.0.1}:${DASHBOARD_PORT:-8080}:8080"
     command: ["python", "-m", "live_archive.dashboard"]

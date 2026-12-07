@@ -17,10 +17,10 @@ cp .env.example .env
 nano .env
 ```
 
-Preencha no `.env`:
+Defina no `.env` uma senha exclusiva para o painel; o Compose não inicia se ela estiver vazia:
 
 ```dotenv
-DASHBOARD_ADMIN_PASSWORD=SUBSTITUA_POR_UMA_SENHA_FORTE
+DASHBOARD_ADMIN_PASSWORD=
 TARGETS=perfil_que_vai_transmitir
 ```
 
@@ -42,6 +42,21 @@ docker compose ps
 
 Entre com `DASHBOARD_ADMIN_PASSWORD`. Em **Contas → Adicionar conta**, selecione **Monitoramento e captura** e informe o `sessionid` da sua conta do Instagram. No navegador onde você está logado, procure o cookie em **Ferramentas do desenvolvedor → Armazenamento (Application no Chrome) → Cookies**. Não coloque o cookie no Git.
 
+### Acesso remoto com Cloudflare (opcional)
+
+O túnel pode publicar o painel sem abrir uma porta de entrada na VPS, mas o
+hostname precisa estar protegido por uma aplicação e uma política do Cloudflare
+Access antes de ser publicado. Restrinja a política à sua identidade e teste que
+uma sessão não autenticada recebe bloqueio. Se `cloudflared` roda diretamente
+na VPS, use `http://127.0.0.1:8080` como serviço de origem; mantenha
+`DASHBOARD_HOST_BIND=127.0.0.1`. Não publique o terminal `ttyd`.
+
+Sem um domínio configurado no Cloudflare, continue usando o túnel SSH acima.
+Cloudflare Tunnel protege o acesso de entrada ao painel; não troca o IP de
+saída do poller nem melhora a autenticação ou a saúde das contas do Instagram.
+Se já houver um `cloudflared` ativo na VPS, confira as rotas atuais antes de
+alterar a configuração; não substitua o túnel de outro serviço.
+
 ## Primeira gravação
 
 1. Inicie uma transmissão de teste em um dos perfis configurados em `TARGETS`.
@@ -60,6 +75,35 @@ O detector usa uma integração não oficial. A gravação depende dos segmentos
 | Notificações FBNS | Consulte o bloco FBNS de `.env.example`. O polling funciona sem push. |
 
 Após editar o `.env`, aplique as mudanças com `docker compose up -d`.
+
+O piloto `compose.fbns-pilot.yml` roda sem poller. Use um diretório de dados
+separado, com uma conta de teste `notification_only` e o registro FBNS
+correspondente já provisionado em `instagrapi_fbns_state.json`. Não reutilize
+a sessão ou o diretório da instalação principal.
+
+Nesse modo, o Instagram não é consultado enquanto o listener aguarda. Após um
+push compatível com o alvo, a conta `notification_only` resolve o manifesto sob
+demanda. Se o evento não trouxer URL/ID, isso pode exigir até três chamadas
+autenticadas: resolver o ID do perfil, consultar o story feed e, se necessário,
+consultar os dados da live. O fluxo usa uma conta, sem rodízio, loop ou retry de
+API. Se o push cair, não há polling de reserva; mantenha o piloto separado até
+validar recepção do aviso e gravação de ponta a ponta.
+
+O dashboard do piloto fica restrito a `127.0.0.1:18080`. Defina
+`PILOT_DASHBOARD_PASSWORD` no `.env` ou no ambiente do shell e acesse por um
+túnel SSH local; nenhuma porta do dashboard precisa ser aberta na internet.
+
+```bash
+export PILOT_TARGET=perfil_de_teste
+export PILOT_DASHBOARD_PASSWORD='use-uma-senha-unica'
+mkdir -p data-fbns-pilot/{config,sessions,downloads,logs}
+sudo chown -R 1000:1000 data-fbns-pilot
+docker compose -f compose.fbns-pilot.yml up -d --build
+docker compose -f compose.fbns-pilot.yml logs -f fbns-listener ipc-server worker
+```
+
+Confirme a chegada de um aviso real e o início da captura antes de trocar
+o detector atual. Para encerrar o piloto, use `docker compose -f compose.fbns-pilot.yml down`.
 
 ## Quando algo não funcionar
 

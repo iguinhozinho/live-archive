@@ -138,6 +138,7 @@ FALLBACK_POLL_JITTER_MIN = int(os.getenv("FALLBACK_POLL_JITTER_MIN", "20"))
 FALLBACK_POLL_JITTER_MAX = int(os.getenv("FALLBACK_POLL_JITTER_MAX", "45"))
 FBNS_DOWN_ALERT_INTERVAL_SECONDS = int(os.getenv("FBNS_DOWN_ALERT_INTERVAL_SECONDS", "3600"))
 LOCK_MAX_AGE_SECONDS = int(os.getenv("LOCK_MAX_AGE_SECONDS", "900"))
+FBNS_ONLY = os.getenv("FBNS_ONLY", "false").strip().lower() in {"1", "true", "yes"}
 POLL_WHEN_FBNS_ACTIVE = os.getenv("POLL_WHEN_FBNS_ACTIVE", "true").strip().lower() not in {
     "0",
     "false",
@@ -212,27 +213,40 @@ def validate_runtime_configuration() -> list[str]:
         from live_archive.instagram_accounts import load_instagram_accounts
 
         accounts = load_instagram_accounts()
-        usable_accounts = [
-            account
-            for account in accounts
-            if account.is_usable()
-        ]
+        if FBNS_ONLY:
+            notification_accounts = [
+                account for account in accounts if account.role == "notification_only"
+            ]
+            if len(notification_accounts) != 1:
+                issues.append(
+                    "FBNS_ONLY exige exatamente uma conta ativa com role=notification_only."
+                )
+            elif not (
+                notification_accounts[0].session_file.is_file()
+                and notification_accounts[0].session_file.stat().st_size > 0
+            ):
+                issues.append(
+                    "A conta notification_only precisa de um arquivo de sessao existente e nao vazio."
+                )
+        else:
+            capture_accounts = [
+                account for account in accounts if account.is_capture_account()
+            ]
+            usable_accounts = [
+                account for account in capture_accounts if account.is_usable()
+            ]
 
-        if not accounts:
-            issues.append(
-                "Nenhuma conta Instagram ativa. Configure instagram_accounts.json."
-            )
-        elif not usable_accounts:
-            issues.append(
-                "Nenhuma conta Instagram com credenciais reais. Substitua COLE_AQUI em instagram_accounts.json."
-            )
+            if not usable_accounts:
+                if capture_accounts:
+                    issues.append(
+                        "Contas de captura existem, mas nenhuma tem sessao ou credenciais utilizaveis."
+                    )
+                else:
+                    issues.append(
+                        "Nenhuma conta de captura ativa. Configure uma conta com role=capture em instagram_accounts.json."
+                    )
     except Exception as exc:
         issues.append(f"Contas Instagram invalidas: {exc}")
-
-    if not has_ytdlp_cookie_file() and not YTDLP_COOKIES_FROM_BROWSER:
-        issues.append(
-            "Configure YTDLP_COOKIES_FILE com um cookies.txt valido ou YTDLP_COOKIES_FROM_BROWSER."
-        )
 
     if shutil.which("yt-dlp") is None:
         try:

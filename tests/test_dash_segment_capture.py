@@ -202,6 +202,48 @@ class DashSegmentParserTests(unittest.TestCase):
             self.assertEqual(report["pairs_attempted"], 3)
             self.assertEqual(report["stop_reason"], "broadcast_ended_header")
 
+    def test_retried_pair_is_removed_from_missing_report_after_success(self):
+        initial = self._capture_mpd('<S t="10000" d="2000" r="1" />')
+        updated = self._capture_mpd('<S t="10000" d="2000" r="2" />')
+        manifest_responses = [(initial, False, None), (updated, True, None)]
+        attempts = {}
+
+        def fake_fetch(url, **_kwargs):
+            path = url.split("?", 1)[0]
+            if path.endswith("init-video.mp4"):
+                return b"video-init", None
+            if path.endswith("init-audio.mp4"):
+                return b"audio-init", None
+            attempts[path] = attempts.get(path, 0) + 1
+            if path.endswith("chunk-video-12000.m4s") and attempts[path] == 1:
+                return None, "http_404"
+            kind = "video" if "chunk-video-" in path else "audio"
+            timestamp = path.rsplit("-", 1)[-1].split(".", 1)[0]
+            return f"{kind}-{timestamp}".encode(), None
+
+        def fake_mux(_video_path, _audio_path, output_path):
+            output_path.write_bytes(b"synthetic mkv")
+            return True, "ok"
+
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(dash_segment_capture, "_fetch_manifest", side_effect=manifest_responses), \
+             patch.object(dash_segment_capture, "_fetch_bytes", side_effect=fake_fetch), \
+             patch.object(dash_segment_capture, "_mux_tracks", side_effect=fake_mux):
+            output = Path(directory) / "capture.raw.mkv"
+            result = record_live_mpd(
+                "https://cdn.example.test/live/manifest.mpd?sig=demo",
+                output,
+                poll_interval_seconds=0.01,
+                end_idle_seconds=30,
+            )
+
+            report = json.loads(result.report_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(result.path, output)
+        self.assertEqual(attempts["https://cdn.example.test/live/chunk-video-12000.m4s"], 2)
+        self.assertEqual(report["pairs_written"], 3)
+        self.assertEqual(report["missing_positions"], [])
+
     def test_initialization_failure_does_not_start_segment_capture(self):
         mpd = self._capture_mpd('<S t="10000" d="2000" />')
         with tempfile.TemporaryDirectory() as directory, \

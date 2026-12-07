@@ -73,6 +73,7 @@ jobs:
         run: |
           cp .env.example .env
           docker compose config --format json | PYTHONPATH=src python -m live_archive.compose_security
+          PILOT_TARGET=example_creator PILOT_DASHBOARD_PASSWORD=ci-validation-only docker compose -f compose.fbns-pilot.yml config --quiet
       - name: Verify Redis queue survives container recreation
         run: |
           cleanup() {

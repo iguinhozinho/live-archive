@@ -302,6 +302,12 @@ def clear_authentication_alert(account_key: str) -> None:
 def notify_fbns_down(state: str, reason: str, interval_seconds: int) -> None:
     """Explica a degradacao sem afirmar que uma sessao do navegador expirou."""
     minutes = max(1, round(interval_seconds / 60))
+    if interval_seconds == 0:
+        send_message(
+            f"FBNS INDISPONIVEL\n\nMotivo: {reason}\n"
+            "Deteccao por push indisponivel; consultas periodicas continuam desativadas."
+        )
+        return
     send_message(
         "FBNS EM MODO OPCIONAL\n\n"
         f"Estado: {state}\n"
@@ -312,7 +318,10 @@ def notify_fbns_down(state: str, reason: str, interval_seconds: int) -> None:
     )
 
 
-def notify_fbns_recovered() -> None:
+def notify_fbns_recovered(*, push_only: bool = False) -> None:
+    if push_only:
+        send_message("FBNS RECUPERADO\n\nPush voltou a ficar disponivel, sem polling.")
+        return
     send_message("FBNS RECUPERADO\n\nPush voltou a ficar disponivel. O polling de seguranca continua ativo.")
 
 
