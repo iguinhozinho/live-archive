@@ -454,9 +454,9 @@ def _download_pair_batch(
     pairs: tuple[tuple[LiveDashManifest, DashSegmentPair], ...],
     video_path: Path,
     audio_path: Path,
-) -> tuple[int, list[Fraction], list[Fraction]]:
+) -> tuple[int, list[Fraction]]:
     if not pairs:
-        return 0, [], []
+        return 0, []
 
     jobs: dict[Fraction, tuple[object, object]] = {}
     with ThreadPoolExecutor(max_workers=min(8, len(pairs) * 2)) as executor:
@@ -468,11 +468,15 @@ def _download_pair_batch(
 
         written = 0
         missing: list[Fraction] = []
-        completed: list[Fraction] = []
-        for _manifest, pair in pairs:
+        for manifest, pair in pairs:
             video_future, audio_future = jobs[pair.position]
             video_data, video_error = video_future.result()
             audio_data, audio_error = audio_future.result()
+            # Retry before appending later pairs; never append stale media at the end.
+            if not video_data and video_error == "http_404":
+                video_data, video_error = _fetch_bytes(manifest.video.segment_url(pair.video), attempts=1)
+            if not audio_data and audio_error == "http_404":
+                audio_data, audio_error = _fetch_bytes(manifest.audio.segment_url(pair.audio), attempts=1)
             if not video_data or not audio_data:
                 reason = "/".join(value for value in (video_error, audio_error) if value) or "missing_track"
                 log.warning(
@@ -488,8 +492,7 @@ def _download_pair_batch(
             with audio_path.open("ab") as audio_file:
                 audio_file.write(audio_data)
             written += 1
-            completed.append(pair.position)
-    return written, missing, completed
+    return written, missing
 
 
 def _mux_tracks(video_path: Path, audio_path: Path, output_path: Path) -> tuple[bool, str]:
@@ -615,14 +618,9 @@ def record_live_mpd(
                 batch = tuple(pending[:4])
                 del pending[:4]
                 report["pairs_attempted"] += len(batch)
-                written, missing, completed = _download_pair_batch(batch, video_path, audio_path)
+                written, missing = _download_pair_batch(batch, video_path, audio_path)
                 report["pairs_written"] += written
-                completed_values = {str(position) for position in completed}
-                report["missing_positions"] = [
-                    value for value in report["missing_positions"] if value not in completed_values
-                ]
                 for position in missing:
-                    seen_positions.discard(position)
                     value = str(position)
                     if value not in report["missing_positions"]:
                         report["missing_positions"].append(value)

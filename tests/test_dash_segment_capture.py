@@ -203,7 +203,7 @@ class DashSegmentParserTests(unittest.TestCase):
             self.assertEqual(report["stop_reason"], "broadcast_ended_header")
 
     def test_retried_pair_is_removed_from_missing_report_after_success(self):
-        initial = self._capture_mpd('<S t="10000" d="2000" r="1" />')
+        initial = self._capture_mpd('<S t="10000" d="2000" r="2" />')
         updated = self._capture_mpd('<S t="10000" d="2000" r="2" />')
         manifest_responses = [(initial, False, None), (updated, True, None)]
         attempts = {}
@@ -222,6 +222,9 @@ class DashSegmentParserTests(unittest.TestCase):
             return f"{kind}-{timestamp}".encode(), None
 
         def fake_mux(_video_path, _audio_path, output_path):
+            for kind, track in (("video", _video_path), ("audio", _audio_path)):
+                expected = f"{kind}-init{kind}-10000{kind}-12000{kind}-14000"
+                self.assertEqual(track.read_bytes(), expected.encode())
             output_path.write_bytes(b"synthetic mkv")
             return True, "ok"
 

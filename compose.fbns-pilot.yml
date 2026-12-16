@@ -9,6 +9,7 @@ x-app: &app
     TARGETS: ${PILOT_TARGET:?set PILOT_TARGET to a test profile}
     FBNS_ONLY: "true"
     FBNS_ACCOUNT_DATA_ROOT: /data
+    FBNS_AUTH_STATE_FILE: /data/config/instagrapi_fbns_state.json
     FBNS_STRICT_TARGET_MATCH: "true"
     CELERY_BROKER_URL: redis://redis:6379/0
     INSTAGRAM_ACCOUNTS_FILE: /data/config/instagram_accounts.json
@@ -37,6 +38,7 @@ services:
       TARGETS: ${PILOT_TARGET:?set PILOT_TARGET to a test profile}
       FBNS_ONLY: "true"
       FBNS_ACCOUNT_DATA_ROOT: /data
+      FBNS_AUTH_STATE_FILE: /data/config/instagrapi_fbns_state.json
       FBNS_STRICT_TARGET_MATCH: "true"
       CELERY_BROKER_URL: redis://redis:6379/0
       INSTAGRAM_ACCOUNTS_FILE: /data/config/instagram_accounts.json
