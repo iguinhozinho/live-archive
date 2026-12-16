@@ -594,7 +594,9 @@ function TelemetryGrid({ data }) {
   const runtime = data?.runtime || {}
   const disk = data?.disk || {}
   const lastRound = runtime.last_round_status || 'waiting'
-  const detectionTone = resolveDetectionTone(lastRound)
+  const pushOnly = data?.push_only
+  const pushReady = data?.fbns_status === 'ativo'
+  const detectionTone = pushOnly ? (pushReady ? 'good' : 'warn') : resolveDetectionTone(lastRound)
 
   const fbnsTone = resolveServiceTone(data?.fbns_color)
   const fbnsText = resolveFbnsLabel(data?.fbns_status)
@@ -621,9 +623,9 @@ function TelemetryGrid({ data }) {
           <span className={`live-dot live-dot--${detectionTone}`} />
         </div>
         <div className="telemetry-card__body">
-          <span className="telemetry-card__val">{resolveDetectionLabel(lastRound)}</span>
+          <span className="telemetry-card__val">{pushOnly ? (pushReady ? 'Aguardando aviso' : 'Detecção parada') : resolveDetectionLabel(lastRound)}</span>
           <span className="telemetry-card__meta">
-            {resolvePollingModeLabel(runtime.polling_mode || 'normal')}
+            {pushOnly ? 'Somente notificações' : resolvePollingModeLabel(runtime.polling_mode || 'normal')}
           </span>
         </div>
         {runtime.last_round_reason && (

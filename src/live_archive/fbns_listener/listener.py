@@ -14,6 +14,7 @@ import time
 import contextlib
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from instagrapi import Client
 from instagrapi.realtime.fbns import FBNSTopics, FbnsDeviceAuth
@@ -286,7 +287,27 @@ def _on_push(notification: Any) -> None:
         return
     collapse_key = str(notification.get("collapse_key") or notification.get("collapseKey") or "")
     if "live_broadcast" not in collapse_key:
-        return
+        # Never treat a shared player link as a media manifest.
+        if len(TARGETS) != 1 or "channel" not in collapse_key.lower():
+            return
+        for field in ("url", "body", "message"):
+            value = notification.get(field)
+            if not isinstance(value, str):
+                continue
+            match = re.fullmatch(
+                r"https://(?:www\.)?instagram\.com/" + re.escape(TARGETS[0]) + r"/live/?(?:\?[^\s#]*)?",
+                value.strip(), re.IGNORECASE,
+            )
+            if match:
+                ids = parse_qs(urlsplit(match[0]).query, keep_blank_values=True).get("broadcast_id", [])
+                if ids and (len(ids) != 1 or not re.fullmatch(r"[0-9]{1,24}", ids[0])):
+                    return
+                notification = {"title": TARGETS[0], "collapse_key": "shared_live_link"}
+                if ids:
+                    notification["broadcast_id"] = ids[0]
+                break
+        else:
+            return
     target_match = _matches_target(notification)
     if STRICT_TARGET_MATCH and not target_match:
         LOGGER.info("Push de live ignorado: nao corresponde ao alvo configurado.")

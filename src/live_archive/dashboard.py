@@ -269,6 +269,7 @@ def get_api_data() -> dict[str, object]:
         "fbns_status": fbns_status,
         "fbns_color": fbns_color,
         "fbns_reason": fbns_reason,
+        "push_only": os.getenv("FBNS_ONLY", "").lower() in {"true", "1", "yes"},
         "runtime": get_runtime_state(),
         "accounts": accounts,
         "account_counts": account_counts,

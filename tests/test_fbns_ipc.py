@@ -41,3 +41,19 @@ class FbnsIpcTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn(notification["body"], "\n".join(logs.output))
         writer.close.assert_called_once()
+
+    def test_channel_link_requires_exact_target_and_never_forwards_player_url(self):
+        link = "https://www.instagram.com/example_creator/live/"
+        with patch.multiple(listener, TARGETS=["example_creator"], STRICT_TARGET_MATCH=True), patch.object(
+            listener, "_send_live_trigger"
+        ) as send:
+            for invalid in ("hello", link + "?broadcast_id=bad", link.replace("creator", "other"),
+                            link.replace(".com/", ".com.invalid/")):
+                listener._on_push({"collapse_key": "channel", "body": invalid})
+            listener._on_push({"collapse_key": "direct", "body": link})
+            send.assert_not_called()
+            for suffix, expected in (("", None), ("?broadcast_id=123456789", "123456789")):
+                listener._on_push({"collapse_key": "channel", "body": link + suffix})
+                send.assert_called_once()
+                self.assertEqual(listener._extract_live_identifier(send.call_args.args[0]), expected)
+                send.reset_mock()
