@@ -42,3 +42,19 @@ dc run --rm --no-deps fbns-listener python -m live_archive.fbns_listener.pilot p
 Se falhar, não apague o estado nem repita. Consulte o diagnóstico no worker.
 awaiting_delivery ainda exige um push legítimo. delivered não prova captura.
 O listener usa o volume IPC para reenvio local; não remova volumes com eventos pendentes.
+
+## Importação local de perfil existente
+
+Somente com um JSON de configurações do instagrapi da mesma conta de avisos,
+com identidade de dispositivo e autorização salvas. Não use cookies.txt ou HAR.
+Pare os listeners e evite editar contas durante a importação. A opção --activate
+seleciona um novo arquivo sem sobrescrever o anterior. Não faz login nem registra push.
+
+~~~sh
+dc stop fbns-listener realtime-observer
+dc run --rm -T --no-deps worker python -m live_archive.fbns_listener.import_session --activate < "$HOME/notification-settings.json"
+dc run --rm -T --no-deps worker python -m live_archive.fbns_listener.pilot diagnose
+~~~
+
+O arquivo deve ficar fora do repositório, com permissão 0600. Não execute
+o provisionamento só porque a importação passou: a sessão não foi testada na rede.
