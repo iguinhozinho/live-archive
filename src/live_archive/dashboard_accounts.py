@@ -123,27 +123,41 @@ def _session_path(row: dict[str, Any]) -> Path:
     return resolve_runtime_path(str(raw_path))
 
 
-def _session_cookie(path: Path) -> str:
+def _session_kind(path: Path) -> str:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        return str((payload.get("cookies") or {}).get("sessionid") or "").strip()
-    except (OSError, json.JSONDecodeError, AttributeError):
-        return ""
+        data = json.loads(path.read_text(encoding="utf-8"))
+        auth = data.get("authorization_data") or {}
+        cookie = (data.get("cookies") or {}).get("sessionid")
+        if cookie and auth.get("sessionid") and cookie != auth["sessionid"]:
+            return "invalid"
+        sid = cookie or auth.get("sessionid")
+        if not isinstance(sid, str) or not sid.strip():
+            return "invalid"
+        device = data.get("uuids") or {}
+        if all(device.get(k) for k in ("phone_id", "uuid", "android_device_id")):
+            return "device"
+        return "cookie"
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, ValueError, AttributeError):
+        return "invalid"
 
 
 def _write_session_cookie(path: Path, session_id: str | None) -> None:
-    payload: dict[str, Any] = {}
     try:
-        current = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(current, dict):
-            payload = current
-    except (OSError, json.JSONDecodeError):
-        pass
-
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        payload = {}
+    except (OSError, ValueError):
+        raise AccountAdminError("Arquivo de sessão ilegível. Original preservado.") from None
+    if not isinstance(payload, dict) or not isinstance(payload.get("cookies", {}), dict):
+        raise AccountAdminError("Formato de sessão inválido. Original preservado.")
     cookies = payload.setdefault("cookies", {})
-    if not isinstance(cookies, dict):
-        cookies = {}
-        payload["cookies"] = cookies
+    auth = payload.get("authorization_data") or {}
+    if not isinstance(auth, dict):
+        raise AccountAdminError("Autorização inválida. Original preservado.")
+    if auth.get("sessionid") and auth["sessionid"] != session_id:
+        raise AccountAdminError("A sessão inclui autorização vinculada. Não misture cookies de sessões diferentes.")
     if session_id:
         cookies["sessionid"] = session_id
     else:
@@ -175,7 +189,7 @@ def _health_for(row: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
     if not bool(row.get("enabled", True)):
         status, reason = "disabled", "Conta desativada manualmente"
     elif str(row.get("role") or "capture").strip().lower() == "notification_only":
-        status, reason = "configured", "Conta reserva; nao participa do monitoramento de lives"
+        status, reason = "configured", "Recebe avisos; a entrega depende da conexão do listener"
     elif isinstance(disabled_entry, dict):
         status, reason = "blocked", str(disabled_entry.get("reason") or "auth_failed")
     elif egress_active:
@@ -217,10 +231,8 @@ def list_accounts() -> list[dict[str, Any]]:
         if not label:
             continue
         session_file = _session_path({**row, "label": label})
-        session_id = str(row.get("session_id") or "").strip() or _session_cookie(session_file)
-        # Instagrapi pode salvar credenciais de dispositivo sem expor o cookie
-        # sessionid no JSON. A existencia do perfil tambem e uma sessao salva.
-        has_saved_session = bool(session_id) or session_file.exists()
+        kind = _session_kind(session_file)
+        has_saved_session = kind in ("cookie", "device") or bool(row.get("session_id"))
         result.append(
             {
                 "label": label,
@@ -230,6 +242,7 @@ def list_accounts() -> list[dict[str, Any]]:
                 "role": str(row.get("role") or "capture").strip().lower() if str(row.get("role") or "capture").strip().lower() in {"capture", "notification_only"} else "capture",
                 "has_password": bool(str(row.get("password") or "").strip()),
                 "has_session_id": has_saved_session,
+                "session_kind": kind,
                 "session_file": session_file.name,
                 "session_file_exists": session_file.exists(),
                 "health": _health_for(row, state),

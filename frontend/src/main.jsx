@@ -798,9 +798,9 @@ function QuickAccountsStrip({ accounts = [], onEditAccount, onAddAccount, onOpen
                 <div className="acc-card__reason">{accountReasonLabel(acc.health?.reason)}</div>
                 <div className="acc-card__tags">
                   <span className="acc-tag">
-                    {acc.role === 'notification_only' ? 'Conta reserva' : 'Monitora lives'}
+                    {acc.role === 'notification_only' ? 'Recebe avisos' : 'Captura'}
                   </span>
-                  <span className="acc-tag">{acc.has_session_id ? 'Sessão salva' : 'Sessão ausente'}</span>
+                  <span className="acc-tag">{sessionLabel(acc.session_kind)}</span>
                 </div>
               </button>
             )
@@ -1440,7 +1440,7 @@ function AccountFormBlock({ manager }) {
         <label className="form-label" htmlFor={`${formId}-session`}>
           <span>Cookie de sessão do Instagram</span>
           <span style={{ fontSize: '10px', color: 'var(--neon-cyan)' }}>
-            {form.role === 'notification_only' ? 'opcional para conta reserva' : 'necessário para monitorar'}
+            {form.role === 'notification_only' ? 'necessário para receber avisos' : 'necessário para monitorar'}
           </span>
         </label>
         <div className="session-input-group">
@@ -1475,7 +1475,7 @@ function AccountFormBlock({ manager }) {
         <label className="form-label" htmlFor={`${formId}-role`}>Uso da conta</label>
         <select id={`${formId}-role`} name="role" className="form-select" value={form.role} onChange={handleFieldChange}>
           <option value="capture">Monitoramento e captura</option>
-          <option value="notification_only">Reserva de notificações (fora do rodízio)</option>
+          <option value="notification_only">Receber avisos</option>
         </select>
       </div>
 
@@ -1484,8 +1484,8 @@ function AccountFormBlock({ manager }) {
           <input name="enabled" type="checkbox" checked={form.enabled} onChange={handleFieldChange} />
           <span>
             {form.role === 'notification_only'
-              ? 'Manter esta conta reserva habilitada'
-              : 'Participar do rodízio de monitoramento'}
+              ? 'Habilitar recebimento de avisos'
+              : 'Habilitar conta de captura'}
           </span>
         </label>
 
@@ -1613,9 +1613,9 @@ function AccountListBlock({ manager }) {
 
               <div className="acc-card__tags">
                 <span className="acc-tag">
-                  {acc.role === 'notification_only' ? 'Conta reserva' : 'Monitora lives'}
+                  {acc.role === 'notification_only' ? 'Recebe avisos' : 'Captura'}
                 </span>
-                <span className="acc-tag">{acc.has_session_id ? 'Sessão Salva' : 'Sem Sessão'}</span>
+                <span className="acc-tag">{sessionLabel(acc.session_kind)}</span>
                 {!acc.enabled && (
                   <span className="acc-tag" style={{ color: 'var(--neon-rose)' }}>
                     Desativada
@@ -1828,3 +1828,7 @@ createRoot(document.getElementById('root')).render(
     <App />
   </ErrorBoundary>
 )
+
+function sessionLabel(kind) {
+  return ({ cookie: 'Só cookie, sem dispositivo salvo', device: 'Sessão e dispositivo salvos', invalid: 'Revisar arquivo de sessão' })[kind] || 'Sem sessão local'
+}

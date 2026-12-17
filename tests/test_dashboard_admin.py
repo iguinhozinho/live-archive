@@ -81,6 +81,19 @@ class DashboardAdminTests(unittest.TestCase):
                 self.assertNotIn("password", account)
                 self.assertNotIn("session_id", account)
 
+    def test_session_kind_and_invalid_file_preservation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            self.assertEqual(dashboard_accounts._session_kind(path), "missing")
+            path.write_text("{")
+            with self.assertRaises(dashboard_accounts.AccountAdminError):
+                dashboard_accounts._write_session_cookie(path, "123:test")
+            self.assertEqual(path.read_text(), "{")
+            path.write_text("{}")
+            self.assertEqual(dashboard_accounts._session_kind(path), "invalid")
+            dashboard_accounts._write_session_cookie(path, "123:test")
+            self.assertEqual(dashboard_accounts._session_kind(path), "cookie")
+
     def test_global_instagram_rate_limit_is_visible_only_on_capture_accounts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
