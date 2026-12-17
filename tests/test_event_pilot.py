@@ -15,6 +15,20 @@ class PilotTests(unittest.TestCase):
         self.enterContext(patch.object(l, "HEARTBEAT_FILE", self.path.with_name("status.json")))
         self.path.write_text(json.dumps({"cookies": {"sessionid": "123:synthetic"}}))
 
+    def test_cookie_restore_preserves_file_and_supplies_complete_authorization(self):
+        original = self.path.read_bytes()
+        with patch.object(l, "resolve_notification_session", return_value=(self.path, "test")), patch.object(
+            l.Client, "_send_private_request", side_effect=AssertionError("unexpected HTTP")
+        ):
+            client, _ = pilot.restore("direct_v2/inbox/")
+        self.assertEqual(client.authorization_data["sessionid"], client.sessionid)
+        self.assertEqual(client.user_id, 123)
+        self.assertTrue(client.authorization_data["should_use_header_over_cookies"])
+        self.assertEqual(self.path.read_bytes(), original)
+        client.authorization_data["ds_user_id"] = "999"
+        with self.assertRaises(ValueError):
+            pilot.bind_session(client)
+
     def test_real_fbns_callback_after_disconnect(self):
         seen = []
         with patch.object(l, "_on_push", side_effect=seen.append):

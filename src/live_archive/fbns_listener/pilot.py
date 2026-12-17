@@ -39,6 +39,22 @@ def single_http(client, allowed):
     client.private_request = request
 
 
+def bind_session(client):
+    """Restore the SDK's complete in-memory session header without invoking login."""
+    sid = client.sessionid
+    if not isinstance(sid, str) or not sid:
+        raise ValueError("session missing")
+    uid = unquote(sid).split(":", 1)[0]
+    auth = dict(client.authorization_data or {})
+    if (not uid.isascii() or not uid.isdecimal() or client.user_id not in (None, int(uid))
+            or str(auth.get("ds_user_id") or uid) != uid
+            or auth.get("sessionid") not in (None, "", sid)):
+        raise ValueError("session identity mismatch")
+    auth.update(ds_user_id=uid, sessionid=sid)
+    auth.setdefault("should_use_header_over_cookies", True)
+    client.authorization_data = auth
+
+
 def restore(endpoint):
     path, label = l.resolve_notification_session()
     fp = l._session_fingerprint(path)
@@ -53,11 +69,7 @@ def restore(endpoint):
     client.set_settings(settings)
     if fp != l._session_fingerprint(path) or owner != l._account_fingerprint(path):
         raise ValueError("session changed")
-    uid = unquote(client.sessionid).split(":")[0]
-    if not uid.isdecimal() or client.user_id not in (None, int(uid)):
-        raise ValueError("session identity mismatch")
-    if not client.user_id:
-        client.authorization_data = {**(client.authorization_data or {}), "ds_user_id": uid}
+    bind_session(client)
     single_http(client, {endpoint})
     return client, dict(session_fingerprint=fp, account_fingerprint=owner, source_account_label=label)
 
@@ -126,7 +138,7 @@ def diagnose():
             heartbeat = json.loads(path.read_text())
             metrics = heartbeat.get("details", {})
             result[path.stem] = {k: v for k, v in metrics.items()
-                                 if k in ("last_ping", "last_event", "last_match", "reconnects") and isinstance(v, int)}
+                                 if k in ("last_ping", "last_event", "last_match", "reconnects", "http_status") and isinstance(v, int)}
             result[path.stem]["status"] = heartbeat.get("status") if heartbeat.get("status") in (
                 "connected", "connecting", "degraded", "rejected", "sync_failed", "disconnected", "connection_failed"
             ) else "unknown"

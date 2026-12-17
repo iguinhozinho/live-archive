@@ -90,7 +90,15 @@ def observe(client, allowed, attempts=4):
                     metrics["last_ping"] = int(time.time())
         except Exception as exc:
             terminal = l.rejected(exc) or isinstance(exc, PermissionError)
-            report("rejected" if terminal else "sync_failed" if syncing else "disconnected")
+            stage = "rejected" if terminal else "sync_failed" if syncing else "disconnected"
+            response = getattr(exc, "response", None)
+            if response is None and syncing:
+                response = getattr(client, "last_response", None)
+            code = getattr(response, "status_code", None)
+            if isinstance(code, int) and 100 <= code <= 599:
+                metrics["http_status"] = code
+            print(json.dumps({"stage": stage, "http_status": metrics.get("http_status")}), flush=True)
+            report(stage)
             if terminal or syncing or not isinstance(exc, (OSError, EOFError)) or attempt + 1 == attempts:
                 raise
         finally:

@@ -827,11 +827,12 @@ def get_broadcast_manifest_url(username: str | None = None, live_identifier: str
 
 
 def _event_client(account, allowed):
-    from live_archive.fbns_listener.pilot import single_http
+    from live_archive.fbns_listener.pilot import bind_session, single_http
 
     client = _login_with_session_file(account)
     if client.proxy:
         raise ValueError("proxy disabled")
+    bind_session(client)
     single_http(client, allowed)
     client.user_id_from_username = lambda name: str(client.user_info_by_username_v1(name).pk)
     return client

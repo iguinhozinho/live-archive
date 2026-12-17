@@ -9,6 +9,7 @@ import os
 import random
 import re
 import socket
+from urllib.parse import unquote
 import tempfile
 import time
 import contextlib
@@ -116,7 +117,7 @@ def _account_fingerprint(session_path: Path) -> str:
         session_id = cookies.get("sessionid") or (settings.get("authorization_data") or {}).get("sessionid") or ""
         if isinstance(session_id, dict):
             session_id = session_id.get("value", "")
-        account_id = str(session_id).split(":", 1)[0]
+        account_id = unquote(str(session_id)).split(":", 1)[0]
     if not isinstance(account_id, (str, int)) or not str(account_id).isdigit():
         raise RuntimeError("Notification session has no stable Instagram account identity")
     return hashlib.sha256(f"instagram-account:{account_id}".encode()).hexdigest()
