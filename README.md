@@ -77,17 +77,14 @@ O detector usa uma integração não oficial. A gravação depende dos segmentos
 Após editar o `.env`, aplique as mudanças com `docker compose up -d`.
 
 O piloto `compose.fbns-pilot.yml` roda sem poller. Use um diretório de dados
-separado, com uma conta de teste `notification_only` e o registro FBNS
-correspondente já provisionado em `instagrapi_fbns_state.json`. Não reutilize
-a sessão ou o diretório da instalação principal.
+separado. Configure uma conta `notification_only` para receber eventos e uma
+`capture` para resolver a transmissão após um aviso. Não compartilhe sessões.
+O listener passivo requer estado FBNS provisionado. No piloto, o estado fica em
+`/data/config/instagrapi_fbns_state.json`; no Compose principal, em
+`/data/instagrapi_fbns_state.json` no volume separado `fbns_state`.
+Não há consultas periódicas de reserva no piloto.
 
-Nesse modo, o Instagram não é consultado enquanto o listener aguarda. Após um
-push compatível com o alvo, a conta `notification_only` resolve o manifesto sob
-demanda. Se o evento não trouxer URL/ID, isso pode exigir até três chamadas
-autenticadas: resolver o ID do perfil, consultar o story feed e, se necessário,
-consultar os dados da live. O fluxo usa uma conta, sem rodízio, loop ou retry de
-API. Se o push cair, não há polling de reserva; mantenha o piloto separado até
-validar recepção do aviso e gravação de ponta a ponta.
+Para observar o Direct sem iniciar gravações, veja o [teste Realtime](docs/realtime.md).
 
 O dashboard do piloto fica restrito a `127.0.0.1:18080`. Defina
 `PILOT_DASHBOARD_PASSWORD` no `.env` ou no ambiente do shell e acesse por um

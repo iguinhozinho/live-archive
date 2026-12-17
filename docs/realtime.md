@@ -1,0 +1,44 @@
+# Piloto de eventos
+
+Use o Compose isolado, com PILOT_TARGET e PILOT_DASHBOARD_PASSWORD no .env.
+A conta notification_only precisa participar do canal. A conta capture usa outra sessão.
+Em data-fbns-pilot, use config/instagram_accounts.json, sessions/, rclone.conf
+e cookies/instagram.txt. Telegram: TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID no .env,
+repassados apenas ao worker. O diagnóstico verifica presença, não autorização.
+
+~~~sh
+dc() { sudo docker compose -f compose.fbns-pilot.yml --profile experimental "$@"; }
+dc build realtime-observer
+dc run --rm --no-deps worker python -m live_archive.fbns_listener.pilot diagnose
+~~~
+
+Somente após autorizar acesso ao Instagram:
+
+~~~sh
+dc run --rm --no-deps realtime-observer
+~~~
+
+Compare thread_tag com publicações conhecidas do canal, não apenas com uma DM.
+Interrompa com Ctrl+C. Para selecionar o canal, use o ID ou o identificador observado:
+
+~~~sh
+read -r -p 'Thread ou tag: ' tag
+dc run --rm --no-deps realtime-observer python -m live_archive.fbns_listener.observer --thread "$tag"
+~~~
+
+Procure authorized=true e target=true no compartilhamento real. MQTT e resposta
+Iris não comprovam entrega. O observador não chama o gravador. Cada início faz
+uma sincronização; não reinicie repetidamente. Sem evento, não há polling de reserva.
+
+## FBNS independente
+
+O registro pode alterar o canal principal de push. Só com autorização específica,
+identidade persistente, listener parado e nenhum registro prévio:
+
+~~~sh
+dc run --rm --no-deps fbns-listener python -m live_archive.fbns_listener.pilot provision
+~~~
+
+Se falhar, não apague o estado nem repita. Consulte o diagnóstico no worker.
+awaiting_delivery ainda exige um push legítimo. delivered não prova captura.
+O listener usa o volume IPC para reenvio local; não remova volumes com eventos pendentes.

@@ -66,7 +66,7 @@ class FbnsListenerTests(unittest.TestCase):
         )
         self.assertEqual(
             listener._extract_live_identifier({"live": {"dash_playback_url": "https://cdn.example/live.mpd"}}),
-            "https://cdn.example/live.mpd",
+            None,
         )
 
     def test_passive_connection_reuses_preprovisioned_push_state(self):
@@ -243,15 +243,12 @@ class FbnsListenerTests(unittest.TestCase):
             Mock(), Mock(), ConnectionError("FBNS MQTT connect failed: 5"),
         ]) as connect, patch.object(listener, "write_heartbeat") as heartbeat, patch.object(
             listener.random, "uniform", return_value=0
-        ), patch.object(listener.time, "sleep", side_effect=[None, None, None, StopListener()]) as sleep:
-            with self.assertRaises(StopListener):
-                listener.run()
+        ), patch.object(listener.time, "sleep", side_effect=[None, None]) as sleep:
+            reason, details = listener.listen()
 
-        self.assertEqual(sleep.call_args_list, [call(5), call(10), call(60), call(60)])
+        self.assertEqual(sleep.call_args_list, [call(5), call(10)])
         self.assertEqual(connect.call_count, 3)
-        heartbeat.assert_called_with(
-            "degraded", {"reason": "fbns_credentials_rejected", "error_type": "ConnectionError"}
-        )
+        self.assertEqual(reason, "fbns_credentials_rejected")
 
     def test_listener_source_has_no_authenticated_or_registration_http_calls(self):
         source = Path(listener.__file__).read_text(encoding="utf-8")

@@ -1,0 +1,136 @@
+import contextlib
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+
+from live_archive.fbns_listener import delivery, listener as l, media, observer, pilot, signals
+
+
+class PilotTests(unittest.TestCase):
+    def setUp(self):
+        self.path = Path(self.enterContext(TemporaryDirectory())) / "state.json"
+        self.enterContext(patch.object(l, "AUTH_STATE_FILE", self.path))
+        self.enterContext(patch.object(l, "HEARTBEAT_FILE", self.path.with_name("status.json")))
+        self.path.write_text(json.dumps({"cookies": {"sessionid": "123:synthetic"}}))
+
+    def test_real_fbns_callback_after_disconnect(self):
+        seen = []
+        with patch.object(l, "_on_push", side_effect=seen.append):
+            for i in range(2):
+                client = l._make_client(self.path, {}, "fp", "owner", "observer")
+                client.fbns.dispatch_fbns_message({"fbpushnotif": {"c": str(i)}})
+                client.fbns_disconnect()
+                self.assertIsNone(client.fbns)
+        self.assertEqual(seen, [{"c": "0"}, {"c": "1"}])
+
+    def test_compact(self):
+        event = {"c": "live_broadcast", "t": "creator", "ig": "instagram://live?reel_id=22&broadcast_id=456",
+                 "s": "22", "message_id": "987", "thread_id": "777"}
+        self.assertEqual(signals.match(event, ["creator"]), "creator")
+        self.assertEqual(signals.broadcast(event), "456")
+        event["ig"] = "instagram://live?reel_id=22"
+        self.assertIsNone(signals.broadcast(event))
+        self.assertIsNone(signals.match(event, ["creat"]))
+
+    def test_channel_parser_on_library_sync(self):
+        client = l.Client()
+        rows = []
+        client.realtime_on("message", lambda item: rows.append(observer.describe("message", item, "99", ["creator"])))
+        for thread in ("99", "98"):
+            client.realtime.dispatch_message_sync([{"data": [{
+                "path": f"/direct_v2/threads/{thread}/items/122", "op": "add",
+                "value": json.dumps({"item_type": "live_share", "item_id": "122",
+                                     "link": "https://instagram.com/creator/live/?broadcast_id=456"})
+            }]}])
+        self.assertEqual([r["target"] for r in rows], [True, False])
+        self.assertNotIn("instagram.com", json.dumps(rows))
+        self.assertTrue(rows[0]["has_broadcast_id"])
+
+    def test_one_sync_across_disconnects_and_no_idle_http(self):
+        client = l.Client()
+        client.realtime_on = Mock(wraps=client.realtime_on)
+        client.realtime_connect = Mock()
+        client.realtime_read_once = Mock()
+        client.private_request = Mock()
+        rt = client.realtime_connect.return_value
+        rt.direct_subscribe.return_value = {"seq_id": 8, "snapshot_at_ms": 50}
+        client.realtime_read_once.side_effect = [TimeoutError(), ConnectionError(), TimeoutError(), KeyboardInterrupt()]
+        with patch.object(observer.time, "sleep"), self.assertRaises(KeyboardInterrupt):
+            observer.observe(client, "")
+        rt.direct_subscribe.assert_called_once_with(amount=1)
+        rt.iris_subscribe.assert_called_once_with(seq_id=8, snapshot_at_ms=50)
+        client.private_request.assert_not_called()
+        self.assertEqual(client.realtime_on.call_count, 10)
+
+    def test_realtime_rejection(self):
+        client = Mock()
+        client.realtime_connect.side_effect = ConnectionError("Realtime MQTT connect failed: 5")
+        with self.assertRaises(ConnectionError):
+            observer.observe(client, "")
+        client.realtime_connect.assert_called_once()
+
+    def test_single_http_never_retries(self):
+        client = Mock()
+        pilot.single_http(client, {"push/register/"})
+        client._send_private_request.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            client.private_request("push/register/")
+        with self.assertRaises(RuntimeError):
+            client.private_request("push/register/")
+        client._send_private_request.assert_called_once()
+
+    def test_uncertain_registration_is_not_repeated(self):
+        source = self.path.with_name("session.json")
+        source.write_text(json.dumps({"uuids": dict(phone_id="a", uuid="b", android_device_id="c")}))
+        self.path.unlink()
+        client = Mock()
+        fb = client.fbns_connect.return_value
+        fb.auth.to_settings.return_value = {"device_id": "synthetic"}
+        fb.register_token.return_value = "synthetic"
+        fb.register_push_token.side_effect = TimeoutError()
+        with patch.object(pilot, "exclusive", return_value=contextlib.nullcontext()), patch.object(
+            pilot, "restore", return_value=(client, {})
+        ), patch.object(l, "resolve_notification_session", return_value=(source, "notify")):
+            with self.assertRaises(TimeoutError):
+                pilot.provision()
+            self.assertEqual(json.loads(self.path.read_text())["stage"], "http_uncertain")
+            with self.assertRaises(FileExistsError):
+                pilot.provision()
+        fb.register_push_token.assert_called_once()
+
+    def test_durable_replay_and_different_broadcasts(self):
+        event = dict(event="LIVE_START", target="creator", live_identifier="123")
+        with patch.object(delivery, "flush", side_effect=OSError()), self.assertRaises(OSError):
+            delivery.submit(self.path, event)
+        with delivery.db(self.path) as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM signals WHERE sent IS NULL").fetchone()[0], 1)
+        enqueue = Mock(side_effect=[ConnectionError(), None, None])
+        with self.assertRaises(ConnectionError):
+            delivery.accept(self.path, event, enqueue)
+        delivery.accept(self.path, event, enqueue)
+        delivery.accept(self.path, event, enqueue)
+        delivery.accept(self.path, dict(event, live_identifier="124"), enqueue)
+        self.assertEqual(enqueue.call_count, 3)
+        with self.assertRaises(ValueError):
+            delivery.accept(self.path, dict(event, live_identifier="https://localhost/x.mpd"), enqueue)
+
+    def test_destinations(self):
+        url = "https://live.cdninstagram.com/123.mpd"
+        with patch.object(media.socket, "getaddrinfo") as dns, patch.object(media.requests, "Session") as session:
+            for bad in ("http://x.cdninstagram.com/a.mpd", url.replace(".com", ".com.evil"),
+                        url.replace("live.", "a@live."), "https://www.instagram.com/creator/live/"):
+                self.assertIsNone(media.checked_manifest(bad))
+            dns.assert_not_called()
+            dns.return_value = [(0, 0, 0, "", ("127.0.0.1", 443))]
+            self.assertIsNone(media.checked_manifest(url))
+            session.assert_not_called()
+            dns.return_value = [(0, 0, 0, "", ("1.1.1.1", 443))]
+            get = session.return_value.__enter__.return_value.get
+            response = get.return_value.__enter__.return_value
+            response.status_code = 302
+            self.assertIsNone(media.checked_manifest(url))
+            self.assertFalse(get.call_args.kwargs["allow_redirects"])
+            response.status_code = 200
+            self.assertEqual(media.checked_manifest(url), url)

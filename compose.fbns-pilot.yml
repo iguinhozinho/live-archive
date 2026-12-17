@@ -5,7 +5,7 @@ x-app: &app
   image: live-archive-fbns-pilot:local
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
-  environment:
+  environment: &pilot_env
     TARGETS: ${PILOT_TARGET:?set PILOT_TARGET to a test profile}
     FBNS_ONLY: "true"
     FBNS_ACCOUNT_DATA_ROOT: /data
@@ -18,6 +18,14 @@ x-app: &app
     - ipc:/tmp/ipc
 
 services:
+  realtime-observer:
+    <<: *app
+    profiles: ["experimental"]
+    restart: "no"
+    volumes:
+      - ./data-fbns-pilot:/data:ro
+      - ipc:/tmp/ipc
+    command: ["python", "-m", "live_archive.fbns_listener.observer"]
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -62,6 +70,12 @@ services:
         condition: service_healthy
   worker:
     <<: *app
+    environment:
+      <<: *pilot_env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      RCLONE_FOLDER: ${RCLONE_FOLDER:-Live-Archive}
+      RCLONE_REMOTE: ${RCLONE_REMOTE:-gdrive}
     restart: unless-stopped
     command: ["celery", "-A", "live_archive.tasks", "worker", "--pool=threads", "--concurrency=1"]
     depends_on:

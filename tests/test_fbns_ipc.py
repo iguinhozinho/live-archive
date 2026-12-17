@@ -1,4 +1,6 @@
 import asyncio
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -8,6 +10,8 @@ from live_archive.fbns_listener import listener
 
 class FbnsIpcTests(unittest.IsolatedAsyncioTestCase):
     async def test_push_reaches_capture_queue_without_logging_payload(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "socket"
+        self.enterContext(patch.multiple(ipc_server, TARGETS=["example_creator"], SOCKET_PATH=path))
         notification = {
             "collapse_key": "live_broadcast",
             "title": "example_creator",
@@ -16,12 +20,13 @@ class FbnsIpcTests(unittest.IsolatedAsyncioTestCase):
         }
         with patch.multiple(
             listener, TARGETS=["example_creator"], TARGET_ALIASES=[],
-            STRICT_TARGET_MATCH=True, TRIGGER_COOLDOWN_SECONDS=0, last_trigger_at=0,
+            STRICT_TARGET_MATCH=True, SOCKET_PATH=path,
         ), patch.object(listener.socket, "AF_UNIX", 1, create=True), patch.object(
             listener.socket, "socket"
         ) as socket_factory, patch.object(
             listener, "write_heartbeat"
         ):
+            socket_factory.return_value.__enter__.return_value.recv.return_value = b"1"
             listener._on_push(notification)
             transport = socket_factory.return_value.__enter__.return_value
             transport.sendall.assert_called_once()

@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+from live_archive.fbns_listener import delivery
 
 from live_archive.config import TARGETS
 
@@ -27,9 +28,10 @@ def _enqueue_download(
     live_identifier: str | None = None,
     trigger_source: str = "fbns",
 ) -> None:
-    from live_archive.tasks import enqueue_or_run_live_task
+    from live_archive.tasks import process_live_task
 
-    enqueue_or_run_live_task(target, live_identifier=live_identifier, trigger_source=trigger_source)
+    process_live_task.apply_async(args=(target, live_identifier, trigger_source), retry=False)
+
 
 async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     try:
@@ -40,15 +42,12 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
         message = data.decode("utf-8").strip()
         event_data = json.loads(message)
 
-        if event_data.get("event") == "LIVE_START":
-            targets = _targets_from_event(event_data)
-            live_identifier = event_data.get("live_identifier") or event_data.get("broadcast_id")
-            if live_identifier is not None:
-                live_identifier = str(live_identifier)
-            for target in targets:
-                log.info("Enfileirando download da live de %s via IPC...", target)
-                _enqueue_download(target, live_identifier=live_identifier, trigger_source="fbns")
-
+        if event_data.get("target") not in TARGETS:
+            return
+        await asyncio.to_thread(delivery.accept, SOCKET_PATH, event_data, _enqueue_download)
+        log.info("Evento confirmado pela fila local.")
+        writer.write(b"1")
+        await writer.drain()
     except Exception as exc:
         log.error("Erro ao processar mensagem IPC (%s).", type(exc).__name__)
     finally:
@@ -70,11 +69,7 @@ async def start_ipc_server():
 
     server = await asyncio.start_unix_server(handle_client, path=SOCKET_PATH)
 
-    try:
-        os.chmod(SOCKET_PATH, 0o777)
-    except Exception as e:
-        log.warning("Nao foi possivel alterar permissoes do socket: %s", e)
-
+    os.chmod(SOCKET_PATH, 0o600)
     log.info("Servidor IPC escutando em %s", SOCKET_PATH)
 
     async with server:

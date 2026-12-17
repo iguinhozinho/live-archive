@@ -214,8 +214,11 @@ def validate_runtime_configuration() -> list[str]:
 
         accounts = load_instagram_accounts()
         if FBNS_ONLY:
+            captures = [a for a in accounts if a.role == "capture" and getattr(a, "enabled", True)]
+            if len(captures) != 1 or not captures[0].session_file.is_file() or not captures[0].session_file.stat().st_size:
+                issues.append("FBNS_ONLY exige uma conta capture com sessao local.")
             notification_accounts = [
-                account for account in accounts if account.role == "notification_only"
+                account for account in accounts if account.role == "notification_only" and getattr(account, "enabled", True)
             ]
             if len(notification_accounts) != 1:
                 issues.append(

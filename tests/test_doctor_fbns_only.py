@@ -21,6 +21,8 @@ class DoctorFbnsOnlyTests(unittest.TestCase):
 
     def test_account_check_requires_exactly_one_persistent_notification_session(self):
         with TemporaryDirectory() as directory:
+            capture = Path(directory) / "capture.json"
+            capture.write_text("{}")
             session = Path(directory) / "notification.json"
             session.write_text("{}", encoding="utf-8")
             account = SimpleNamespace(
@@ -29,7 +31,7 @@ class DoctorFbnsOnlyTests(unittest.TestCase):
                 session_file=session,
             )
             with patch.object(doctor, "FBNS_ONLY", True), patch.object(
-                doctor, "load_instagram_accounts", return_value=[account]
+                doctor, "load_instagram_accounts", return_value=[account, SimpleNamespace(role="capture", session_file=capture)]
             ), patch.object(doctor, "_ok") as ok:
                 self.assertTrue(doctor._check_accounts())
             self.assertIn("notificacoes", ok.call_args.args[0])

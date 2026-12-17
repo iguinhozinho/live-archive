@@ -32,10 +32,12 @@ class RuntimeValidationTests(unittest.TestCase):
 
     def test_fbns_only_requires_one_notification_account_with_saved_session(self):
         with TemporaryDirectory() as directory:
+            capture = Path(directory) / "capture.json"
+            capture.write_text("{}")
             session = Path(directory) / "observer.json"
             session.write_text("{}", encoding="utf-8")
             account = SimpleNamespace(role="notification_only", session_file=session)
-            patches = self._patch_common_runtime([account])
+            patches = self._patch_common_runtime([account, SimpleNamespace(role="capture", session_file=capture)])
             with patches[0], patches[1], patches[2], patch.object(config, "FBNS_ONLY", True):
                 issues = config.validate_runtime_configuration()
         self.assertEqual(issues, [])

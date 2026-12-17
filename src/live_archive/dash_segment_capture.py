@@ -370,7 +370,7 @@ _HTTP_HEADERS = {
 def _fetch_bytes(url: str, *, attempts: int = 3) -> tuple[bytes | None, str | None]:
     for attempt in range(max(1, attempts)):
         try:
-            with requests.get(url, headers=_HTTP_HEADERS, timeout=(8, 25)) as response:
+            with requests.get(url, headers=_HTTP_HEADERS, timeout=(8, 25), allow_redirects=False) as response:
                 status = response.status_code
                 if status == 200:
                     if response.content:
@@ -389,7 +389,7 @@ def _fetch_bytes(url: str, *, attempts: int = 3) -> tuple[bytes | None, str | No
 
 def _fetch_manifest(url: str) -> tuple[str | None, bool, str | None]:
     try:
-        with requests.get(url, headers=_HTTP_HEADERS, timeout=(8, 25)) as response:
+        with requests.get(url, headers=_HTTP_HEADERS, timeout=(8, 25), allow_redirects=False) as response:
             ended = "x-fb-video-broadcast-ended" in {
                 key.lower() for key in response.headers
             }

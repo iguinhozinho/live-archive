@@ -1,0 +1,114 @@
+"""Opt-in Direct observer. Never dispatches events to a recorder."""
+import argparse
+import contextlib
+import hashlib
+import json
+import logging
+import re
+import time
+
+from live_archive.fbns_listener import listener as l, signals
+from live_archive.fbns_listener.pilot import exclusive, restore
+
+
+def describe(event, payload, allowed, targets):
+    pairs = list(signals.fields(payload))
+    ids = {v for k, v in pairs if k in ("thread_id", "thread_fbid") and v.isdecimal()}
+    for k, value in pairs:
+        if k == "path" and (m := re.search(r"/threads/([0-9]+)(?:/|$)", value)):
+            ids.add(m[1])
+    thread = ids.pop() if len(ids) == 1 else ""
+    tag = hashlib.sha256(thread.encode()).hexdigest()[:20] if thread else None
+    accepted = bool(thread and allowed and allowed in (thread, tag))
+    keys = {k for k, _ in pairs}
+    kinds = {"text", "link", "media_share", "live_share", "reel_share", "attachment", "clip", "xma_live"}
+    types = {v for k, v in pairs if k == "item_type" and v in kinds}
+    links = [signals.player(x) for _, v in pairs for x in re.findall(r'https://[^\s"<>]+', v)]
+    matches = [p for p in links if p and p[0] in targets]
+    try:
+        bid = signals.broadcast(payload)
+    except ValueError:
+        bid = None
+        matches = []
+    owner = any(v.lower() in targets for k, v in pairs if k in ("owner_username", "broadcast_owner_username"))
+    return dict(event=event, thread_tag=tag, authorized=accepted, types=sorted(types | (keys & kinds)),
+                has_item_id=bool(keys & {"item_id", "message_id"}), has_owner_id="owner_id" in keys,
+                has_broadcast_id=bool(bid), player=bool(matches),
+                target=bool(accepted and (matches or (owner and bid))))
+
+
+def observe(client, allowed, attempts=4):
+    cursor = {}
+    metrics = {"reconnects": 0}
+    status = l.HEARTBEAT_FILE.with_name("realtime.json")
+
+    def report(state):
+        l._write_auth_state(status, dict(status=state, details=metrics, timestamp=int(time.time()*1000)))
+
+    def handle(event, payload):
+        if isinstance(payload, dict):
+            if event == "iris_sub_response" and (payload.get("error") or payload.get("error_code")):
+                raise PermissionError("subscription rejected")
+            if cursor and isinstance(payload.get("seq_id"), int):
+                cursor["seq_id"] = max(int(cursor["seq_id"]), payload["seq_id"])
+        if event == "iris_sub_response":
+            print('{"iris":"response_received"}', flush=True)
+            return
+        row = describe(event, payload, allowed, l.TARGETS)
+        metrics["last_event"] = int(time.time())
+        if row["target"]:
+            metrics["last_match"] = metrics["last_event"]
+        print(json.dumps(row), flush=True)
+
+    for attempt in range(attempts):
+        metrics["reconnects"] = attempt
+        syncing = False
+        try:
+            report("connecting")
+            for name in ("message", "thread_update", "iris", "direct", "iris_sub_response"):
+                client.realtime_on(name, lambda payload, event=name: handle(event, payload))
+            client.realtime.transport.timeout = 9
+            rt = client.realtime_connect()
+            if not cursor:
+                syncing = True
+                cursor.update(rt.direct_subscribe(amount=1))
+                syncing = False
+            else:
+                rt.iris_subscribe(**cursor)
+            print('{"mqtt":"connected","delivery":"unverified"}', flush=True)
+            last_ping = time.monotonic()
+            while True:
+                report("connected")
+                try:
+                    client.realtime_read_once()
+                except TimeoutError:
+                    pass
+                if time.monotonic() - last_ping >= 9:
+                    if not client.realtime_ping():
+                        raise ConnectionError("missing ping response")
+                    last_ping = time.monotonic()
+                    metrics["last_ping"] = int(time.time())
+        except Exception as exc:
+            terminal = l.rejected(exc) or isinstance(exc, PermissionError)
+            report("rejected" if terminal else "sync_failed" if syncing else "disconnected")
+            if terminal or syncing or not isinstance(exc, (OSError, EOFError)) or attempt + 1 == attempts:
+                raise
+        finally:
+            with contextlib.suppress(Exception):
+                client.realtime_disconnect()
+            client.realtime = None
+        time.sleep(10 * 2**attempt)
+
+
+if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--thread", default="")
+    parser.add_argument('--once', action='store_true')
+    args = parser.parse_args()
+    try:
+        with exclusive(l.HEARTBEAT_FILE.with_name("realtime.json")):
+            client, _ = restore("direct_v2/inbox/")
+            observe(client, args.thread, 1 if args.once else 4)
+    except Exception as exc:
+        raise SystemExit(type(exc).__name__) from None

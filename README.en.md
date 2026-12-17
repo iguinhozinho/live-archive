@@ -75,13 +75,13 @@ After editing `.env`, run `docker compose up -d`.
 Use `compose.fbns-pilot.yml` as a separate installation. It has its own Redis
 queue, session directory, downloads, logs, IPC socket, and dashboard. Do not
 reuse the main installation's account session or data. Add exactly one
-`notification_only` account and its already-provisioned FBNS registration to
+`capture` account and one `notification_only` account with its already-provisioned FBNS registration to
 `data-fbns-pilot/config/instagram_accounts.json` and
 `data-fbns-pilot/config/instagrapi_fbns_state.json` before starting it.
 
 While waiting, the pilot makes no Instagram polling requests. After a matching
-push, the reserved account resolves the manifest on demand. If the event has no
-URL/ID, this may require up to three authenticated calls: resolve the profile
+push, the capture account resolves the manifest on demand. If the event has no
+broadcast ID, this may require up to three authenticated calls: resolve the profile
 ID, read the story feed, and, if needed, fetch live information. It uses one
 account, without rotation, polling, or API retries. If FBNS drops, there is no
 polling fallback. Keep the pilot separate until notifications and recording

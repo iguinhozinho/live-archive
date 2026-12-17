@@ -150,7 +150,7 @@ def test_notification_account_resolves_only_after_push() -> None:
             label="observer",
             username="observer_user",
             session_file=session_file,
-            role="notification_only",
+            role="capture",
             private_api_enabled=False,
         )
         api_calls: list[tuple[str, str]] = []
@@ -158,7 +158,7 @@ def test_notification_account_resolves_only_after_push() -> None:
         class FakeClient:
             def private_request(self, path):
                 api_calls.append(("story_feed", str(path)))
-                return {"broadcast_id": "broadcast-123"}
+                return {"broadcast_id": "123"}
 
             def media_get_livestream_info(self, broadcast_id):
                 api_calls.append(("media_info", str(broadcast_id)))
@@ -168,31 +168,35 @@ def test_notification_account_resolves_only_after_push() -> None:
                 raise AssertionError("push resolver must not spend a profile lookup")
 
         original_load = monitor.load_instagram_accounts
-        original_get_client = monitor.get_client
+        original_get_client = monitor._event_client
         original_resolve_user_id = monitor._resolve_user_id
         try:
             monitor.load_instagram_accounts = lambda: [notification]
-            monitor.get_client = lambda account: FakeClient()
+            monitor._event_client = lambda account, allowed: FakeClient()
             monitor._resolve_user_id = lambda client, username: "123456789"
-            result = monitor.get_notification_manifest_url("example_creator")
+            from unittest.mock import patch
+            with patch("live_archive.fbns_listener.media.checked_manifest", side_effect=lambda url: url), patch.object(monitor, "get_account_pool") as mock_pool:
+                pool = mock_pool.return_value
+                pool._is_disabled.return_value = pool._is_on_cooldown.return_value = pool._is_egress_on_cooldown.return_value = False
+                result = monitor.get_notification_manifest_url("example_creator")
             direct = monitor.get_notification_manifest_url(
                 "example_creator",
                 live_identifier="https://cdn.example/direct.mpd",
             )
         finally:
             monitor.load_instagram_accounts = original_load
-            monitor.get_client = original_get_client
+            monitor._event_client = original_get_client
             monitor._resolve_user_id = original_resolve_user_id
 
     _assert(result == "https://cdn.example/live.mpd", "push sem ID deve resolver via sessao reservada")
     _assert(
         api_calls == [
             ("story_feed", "feed/user/123456789/story/"),
-            ("media_info", "broadcast-123"),
+            ("media_info", "123"),
         ],
         "push deve priorizar story feed e limitar a resolucao a duas consultas pontuais",
     )
-    _assert(direct == "https://cdn.example/direct.mpd", "URL recebida no push deve evitar consultas autenticadas")
+    _assert(direct is None, "URL recebida no push deve evitar consultas autenticadas")
 
 
 def test_web_fallback_reads_instagram_session_settings() -> None:
@@ -2166,8 +2170,8 @@ def test_fbns_listener_syntax() -> None:
     source = listener.read_text(encoding="utf-8")
     ast.parse(source)
     _assert(
-        "FBNS_TRIGGER_COOLDOWN_SECONDS" in source and "last_trigger_at" in source,
-        "listener FBNS precisa ter cooldown contra triggers duplicados",
+        "delivery.submit" in source and "last_trigger_at" not in source,
+        "listener FBNS precisa ter deduplicacao persistente",
     )
     _assert("fbns_heartbeat.json" in source and "write_heartbeat" in source, "listener FBNS precisa publicar heartbeat")
     _assert("notification_only" in source, "FBNS deve usar apenas conta dedicada de notificacoes")

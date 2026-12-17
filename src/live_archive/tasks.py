@@ -268,7 +268,7 @@ def _run_live_pipeline(
     manifest_url = None
     manifest_resolver = None
     if trigger_source == "fbns":
-        log.info("Push FBNS confirmado: usando URL recebida ou resolucao pontual pela conta reservada.")
+        log.info("Push FBNS confirmado: resolucao pontual pela conta de captura.")
         manifest_url = get_notification_manifest_url(target_user, live_identifier=live_identifier)
         if not manifest_url:
             log.error("Captura via FBNS abortada: nao foi possivel obter manifest; sem fallback de perfil ou nova consulta.")

@@ -826,20 +826,26 @@ def get_broadcast_manifest_url(username: str | None = None, live_identifier: str
         return None
 
 
+def _event_client(account, allowed):
+    from live_archive.fbns_listener.pilot import single_http
+
+    client = _login_with_session_file(account)
+    if client.proxy:
+        raise ValueError("proxy disabled")
+    single_http(client, allowed)
+    client.user_id_from_username = lambda name: str(client.user_info_by_username_v1(name).pk)
+    return client
+
+
 def get_notification_manifest_url(
     username: str | None = None,
     live_identifier: str | None = None,
 ) -> str | None:
-    """Resolve um push confirmado usando a conta reservada, sem polling ou rodizio.
+    """Resolve a validated event with a single capture account, never the observer."""
+    from live_archive.fbns_listener.media import checked_manifest
 
-    Uma URL recebida no push e usada sem chamada autenticada. Com um ID de
-    broadcast, faz uma consulta de informacoes da live. Sem identificador,
-    resolve o user_id (possivelmente do cache), consulta o story feed uma vez
-    e, se ele retornar apenas um ID, consulta as informacoes da live uma vez.
-    Nunca tenta outras contas, loops ou retries de API neste fluxo.
-    """
-    if live_identifier and str(live_identifier).startswith(("http://", "https://")):
-        return str(live_identifier)
+    if live_identifier is not None and not (str(live_identifier).isascii() and str(live_identifier).isdigit()):
+        return None
 
     if username is None:
         username = TARGETS[0] if TARGETS else None
@@ -847,28 +853,33 @@ def get_notification_manifest_url(
     if not username:
         return None
 
-    notification_accounts = [
+    captures = [
         account
         for account in load_instagram_accounts()
-        if account.enabled and account.role == "notification_only"
+        if account.enabled and account.role == "capture"
     ]
-    if len(notification_accounts) != 1:
+    if len(captures) != 1:
         log.error(
-            "Resolucao de push cancelada: esperado exatamente 1 conta notification_only; encontradas %d.",
-            len(notification_accounts),
+            "Resolucao de push cancelada: esperado exatamente 1 conta capture; encontradas %d.",
+            len(captures),
         )
         return None
 
-    account = notification_accounts[0]
-    if not account.session_file.exists():
-        log.error("Conta de notificacao '%s' sem session.json local; manifest nao sera resolvido.", account.label)
+    account = captures[0]
+    if account.proxy or not account.session_file.exists():
+        log.error("Conta de captura '%s' sem session.json local; manifest nao sera resolvido.", account.label)
         return None
 
     try:
-        client = get_client(account)
+        pool = get_account_pool()
+        if pool._is_egress_on_cooldown() or pool._is_disabled(account) or pool._is_on_cooldown(account):
+            return None
+        allowed = {f"users/{username}/usernameinfo/"}
+        client = _event_client(account, allowed)
         broadcast_id = str(live_identifier).strip() if live_identifier else ""
         if not broadcast_id:
             user_id = _resolve_user_id(client, username)
+            allowed.add(f"feed/user/{user_id}/story/")
             # A live push often arrives while user_info has no live_broadcast_id.
             # The story feed is the endpoint that has returned the playable DASH
             # URL in successful captures, so use it first and avoid a wasted
@@ -876,7 +887,7 @@ def get_notification_manifest_url(
             story_identifier = _story_feed_live_identifier(client, str(user_id), account)
             if story_identifier and story_identifier.startswith(("http://", "https://")):
                 log.info("Manifest obtido no story feed apos push FBNS pela conta '%s'.", account.label)
-                return story_identifier
+                return checked_manifest(story_identifier)
             broadcast_id = str(story_identifier or "").strip()
 
         if not broadcast_id or not hasattr(client, "media_get_livestream_info"):
@@ -885,17 +896,20 @@ def get_notification_manifest_url(
             )
             return None
 
+        if not broadcast_id.isdecimal():
+            return None
+        allowed.add(f"live/{broadcast_id}/info/")
         info = client.media_get_livestream_info(broadcast_id)
         manifest_url = _extract_live_identifier(info)
         if manifest_url and manifest_url.startswith(("http://", "https://")):
-            log.info("Manifest resolvido pela conta de notificacao '%s' apos push FBNS.", account.label)
-            return manifest_url
+            log.info("Manifest resolvido pela conta de captura '%s' apos push FBNS.", account.label)
+            return checked_manifest(manifest_url)
 
-        log.warning("Conta de notificacao '%s' nao encontrou URL de manifest para o evento recebido.", account.label)
+        log.warning("Conta de captura '%s' nao encontrou URL de manifest para o evento recebido.", account.label)
         return None
     except Exception as exc:
         log.warning(
-            "Resolucao pontual de manifest pela conta de notificacao '%s' falhou (%s). Sem retry API.",
+            "Resolucao pontual de manifest pela conta de captura '%s' falhou (%s). Sem retry API.",
             account.label,
             type(exc).__name__,
         )

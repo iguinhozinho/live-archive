@@ -18,7 +18,7 @@ TOP_LEVEL = {
     "deploy/systemd/ttyd.service", "deploy/systemd/weekly-report.service", "deploy/systemd/weekly-report.timer",
     "cookies/README.md",
     ".github/workflows/verify.yml", "LICENSE", "NOTICE",
-    "docs/upstreams.md",
+    "docs/upstreams.md", "docs/realtime.md",
 }
 FRONTEND = {
     "frontend/.gitignore", "frontend/index.html", "frontend/package.json",

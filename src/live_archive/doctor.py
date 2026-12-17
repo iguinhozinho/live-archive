@@ -136,8 +136,12 @@ def _check_accounts() -> bool:
         return False
 
     if FBNS_ONLY:
+        captures = [a for a in accounts if a.role == "capture" and getattr(a, "enabled", True)]
+        if len(captures) != 1 or not captures[0].session_file.is_file() or not captures[0].session_file.stat().st_size:
+            _fail("FBNS_ONLY exige uma conta capture com sessao local.")
+            return False
         notification_accounts = [
-            account for account in accounts if account.role == "notification_only"
+            account for account in accounts if account.role == "notification_only" and getattr(account, "enabled", True)
         ]
         if len(notification_accounts) != 1:
             _fail(
@@ -149,7 +153,7 @@ def _check_accounts() -> bool:
         if not account.session_file.is_file() or account.session_file.stat().st_size == 0:
             _fail(f"conta FBNS '{account.label}' sem arquivo de sessao persistente")
             return False
-        _ok(f"conta de notificacoes pronta para FBNS: {account.label}")
+        _ok(f"sessoes locais de captura e notificacoes presentes, nao verificadas: {account.label}")
         return True
 
     capture_accounts = [account for account in accounts if account.is_capture_account()]

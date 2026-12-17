@@ -14,7 +14,8 @@ import time
 import contextlib
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+import threading
+from live_archive.fbns_listener import delivery, signals
 
 from instagrapi import Client
 from instagrapi.realtime.fbns import FBNSTopics, FbnsDeviceAuth
@@ -41,8 +42,7 @@ TARGET_ALIASES = [
     if item.strip()
 ]
 STRICT_TARGET_MATCH = os.getenv("FBNS_STRICT_TARGET_MATCH", "false").casefold() in {"1", "true", "yes"}
-TRIGGER_COOLDOWN_SECONDS = max(0, int(os.getenv("FBNS_TRIGGER_COOLDOWN_SECONDS", "300")))
-last_trigger_at = 0.0
+METRICS = {"reconnects": 0}
 
 
 def _account_list(payload: Any) -> list[dict[str, Any]]:
@@ -86,6 +86,9 @@ def resolve_notification_session(
         account = notification_accounts[0]
         session_path = _session_path(account, data_root).resolve()
 
+    if any(a.get("role", "capture") == "capture" and _session_path(a, data_root).resolve() == session_path
+           for a in accounts):
+        raise RuntimeError("shared session is not allowed")
     if not session_path.is_file():
         raise FileNotFoundError("Dedicated FBNS session file is unavailable")
     return session_path, str(account.get("label") or "notification account")
@@ -182,7 +185,7 @@ def write_heartbeat(status: str, details: dict[str, Any] | None = None) -> None:
     HEARTBEAT_FILE.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "status": status,
-        "details": details or {},
+        "details": {**METRICS, **(details or {})},
         "timestamp": int(time.time() * 1000),
         "iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
@@ -191,131 +194,48 @@ def write_heartbeat(status: str, details: dict[str, Any] | None = None) -> None:
     os.replace(temp, HEARTBEAT_FILE)
 
 
-def _normalize_text(value: Any) -> str:
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, ensure_ascii=False, default=str).casefold()
-    return str(value or "").casefold()
+def _extract_live_identifier(value):
+    return signals.broadcast(value)
 
 
-def _extract_live_identifier(value: Any, depth: int = 0) -> str | None:
-    if value is None or depth > 6:
-        return None
-    if isinstance(value, str):
-        if value.startswith(("http://", "https://")):
-            return value
-        try:
-            parsed = json.loads(value)
-        except (json.JSONDecodeError, TypeError):
-            return None
-        return _extract_live_identifier(parsed, depth + 1)
-    if isinstance(value, list):
-        for item in value:
-            found = _extract_live_identifier(item, depth + 1)
-            if found:
-                return found
-        return None
-    if not isinstance(value, dict):
-        return None
-
-    preferred = (
-        "dash_playback_url",
-        "dash_abr_playback_url",
-        "dash_live_predictive_playback_url",
-        "playback_url",
-        "hls_url",
-        "hls_playlist_url",
-        "stream_url",
-        "url",
-        "broadcast_id",
-        "live_broadcast_id",
-        "media_id",
-    )
-    for key in preferred:
-        if value.get(key) is not None:
-            found = _extract_live_identifier(value[key], depth + 1)
-            if found:
-                return found
-            if key in {"broadcast_id", "live_broadcast_id", "media_id"}:
-                return str(value[key])
-    for nested in value.values():
-        found = _extract_live_identifier(nested, depth + 1)
-        if found:
-            return found
-    return None
+def _matches_target(notification):
+    return signals.match(notification, TARGETS) is not None
 
 
-def _send_live_trigger(notification: dict[str, Any]) -> None:
-    global last_trigger_at
-    now = time.monotonic()
-    if TRIGGER_COOLDOWN_SECONDS and now - last_trigger_at < TRIGGER_COOLDOWN_SECONDS:
-        LOGGER.info("LIVE_START ignorado pelo cooldown FBNS.")
+def _send_live_trigger(notification):
+    target = signals.match(notification, TARGETS)
+    if not target:
         return
-
-    collapse_key = str(notification.get("collapse_key") or notification.get("collapseKey") or "")
-    title = str(notification.get("title") or "")
-    body = str(notification.get("body") or notification.get("message") or "")
-    live_identifier = _extract_live_identifier(notification)
-    event = {
-        "event": "LIVE_START",
-        "target": ", ".join(TARGETS),
-        "reason": "live_broadcast_target_match" if _matches_target(notification) else "live_broadcast_aggressive",
-        "fbns_title": title,
-        "fbns_body": body,
-        "fbns_collapse_key": collapse_key,
-        "timestamp": int(time.time() * 1000),
-    }
-    if live_identifier:
-        event["live_identifier"] = live_identifier
-
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(5)
-        client.connect(str(SOCKET_PATH))
-        client.sendall((json.dumps(event, separators=(",", ":")) + "\n").encode())
-    last_trigger_at = now
-    write_heartbeat("triggering_download", {"reason": event["reason"], "live_identifier": live_identifier})
-    LOGGER.warning("Sinal de live recebido via FBNS; trigger enviado ao gravador.")
+    event = {"event": "LIVE_START", "target": target}
+    bid = _extract_live_identifier(notification)
+    if bid:
+        event["live_identifier"] = bid
+    else:
+        # No broadcast identity: suppress identical deliveries only in this short window.
+        raw = json.dumps(notification, sort_keys=True) + str(int(time.time()) // 30)
+        event["signal"] = hashlib.sha256(raw.encode()).hexdigest()
+    delivery.submit(SOCKET_PATH, event)
 
 
-def _matches_target(notification: dict[str, Any]) -> bool:
-    searchable = _normalize_text(notification)
-    targets = [*TARGETS, *TARGET_ALIASES]
-    return any(target.casefold() in searchable for target in targets if target)
-
-
-def _on_push(notification: Any) -> None:
+def _on_push(notification):
     if not isinstance(notification, dict):
         return
-    collapse_key = str(notification.get("collapse_key") or notification.get("collapseKey") or "")
-    if "live_broadcast" not in collapse_key:
-        # Never treat a shared player link as a media manifest.
-        if len(TARGETS) != 1 or "channel" not in collapse_key.lower():
-            return
-        for field in ("url", "body", "message"):
-            value = notification.get(field)
-            if not isinstance(value, str):
-                continue
-            match = re.fullmatch(
-                r"https://(?:www\.)?instagram\.com/" + re.escape(TARGETS[0]) + r"/live/?(?:\?[^\s#]*)?",
-                value.strip(), re.IGNORECASE,
-            )
-            if match:
-                ids = parse_qs(urlsplit(match[0]).query, keep_blank_values=True).get("broadcast_id", [])
-                if ids and (len(ids) != 1 or not re.fullmatch(r"[0-9]{1,24}", ids[0])):
-                    return
-                notification = {"title": TARGETS[0], "collapse_key": "shared_live_link"}
-                if ids:
-                    notification["broadcast_id"] = ids[0]
-                break
-        else:
-            return
-    target_match = _matches_target(notification)
-    if STRICT_TARGET_MATCH and not target_match:
-        LOGGER.info("Push de live ignorado: nao corresponde ao alvo configurado.")
-        return
-    try:
-        _send_live_trigger(notification)
-    except OSError as exc:
-        LOGGER.error("Falha ao encaminhar sinal FBNS ao gravador (%s).", type(exc).__name__)
+    METRICS["last_event"] = int(time.time())
+    if _matches_target(notification):
+        METRICS["last_match"] = int(time.time())
+        try:
+            _send_live_trigger(notification)
+        except Exception as exc:
+            LOGGER.warning("Sinal sem confirmacao local (%s)", type(exc).__name__)
+
+
+def _replay():
+    while True:
+        try:
+            delivery.flush(SOCKET_PATH)
+        except Exception as exc:
+            LOGGER.warning("Fila local indisponivel (%s)", type(exc).__name__)
+        time.sleep(10)
 
 
 def _make_push_handler(
@@ -328,6 +248,7 @@ def _make_push_handler(
     def handle_push(notification: Any) -> None:
         if isinstance(notification, dict) and state.get("registration_pending"):
             state["registration_pending"] = False
+            state["stage"] = "delivered"
             state["session_fingerprint"] = fingerprint
             state["account_fingerprint"] = account_fingerprint
             state["source_account_label"] = source_account_label
@@ -344,6 +265,7 @@ def _make_push_handler(
                 LOGGER.info("Push FBNS recebido; registro confirmado pela entrega de notificacao.")
             else:
                 state["registration_pending"] = True
+                state["stage"] = "awaiting_delivery"
         _on_push(notification)
 
     return handle_push
@@ -356,14 +278,17 @@ def _make_client(
     account_fingerprint: str,
     source_account_label: str,
 ) -> Client:
-    client = Client(private_transport="requests")
+    client = Client(private_transport="requests", public_transport="requests")
     client.load_settings(str(session_path))
+    if client.proxy:
+        raise ValueError("proxy disabled")
     if state.get("fbns_auth"):
         client.settings["fbns_auth"] = state["fbns_auth"]
     client.fbns_on(
         "push",
         _make_push_handler(state, fingerprint, account_fingerprint, source_account_label),
     )
+    client.fbns.transport.timeout = 9
     return client
 
 
@@ -411,33 +336,69 @@ def _write_connection_heartbeat(state: dict[str, Any]) -> None:
     )
 
 
-def run() -> None:
-    logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(levelname)s fbns - %(message)s")
-    write_heartbeat("starting")
+def rejected(exc):
+    return (_mqtt_credentials_rejected(exc) or
+            getattr(getattr(exc, "response", None), "status_code", None) in (401, 403, 429) or
+            bool(re.search(r"connect failed: [45]|login.?required|challenge|checkpoint|twofactor|pleasewait",
+                           type(exc).__name__ + " " + str(exc), re.I)))
+
+
+def revision():
+    paths = [ACCOUNTS_FILE, AUTH_STATE_FILE]
+    with contextlib.suppress(Exception):
+        paths.append(resolve_notification_session()[0])
+    result = []
+    for path in paths:
+        try:
+            stat = path.stat()
+            result.append((stat.st_ino, stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            result.append(None)
+    return result
+
+
+def run():
+    logging.basicConfig(level=logging.INFO)
+    logging.getLogger("instagrapi").disabled = True
+    from live_archive.fbns_listener.pilot import exclusive
+    threading.Thread(target=_replay, daemon=True).start()
+    while True:
+        before = revision()
+        try:
+            with exclusive(AUTH_STATE_FILE):
+                reason, details = listen()
+                before = revision() if reason == "fbns_credentials_rejected" else before
+        except BlockingIOError:
+            time.sleep(10)
+            continue
+        while before == revision():
+            write_heartbeat("degraded", {"reason": reason, **details})
+            time.sleep(60)
+
+
+def listen():
+    reason = "session_missing"
     try:
         session_path, account_label = resolve_notification_session()
+        reason = "session_unverified"
         fingerprint = _session_fingerprint(session_path)
         account_fingerprint = _account_fingerprint(session_path)
-        state = _read_auth_state(
-            AUTH_STATE_FILE,
-            fingerprint,
-            account_fingerprint,
-            account_label,
-            ALLOW_LEGACY_STATE_MIGRATION,
-        )
-        if not state.get("push_token") or not state.get("fbns_auth"):
-            raise RuntimeError("No previously provisioned FBNS state; passive connection unavailable")
+        reason = "state_incompatible" if AUTH_STATE_FILE.exists() else "state_missing"
+        state = _read_auth_state(AUTH_STATE_FILE, fingerprint, account_fingerprint, account_label,
+                                 ALLOW_LEGACY_STATE_MIGRATION)
+        if not state:
+            return reason, {}
+        if state.get("stage") in ("auth_rejected", "http_rejected"):
+            return "fbns_credentials_rejected", {}
+        if not isinstance(state.get("fbns_auth"), dict):
+            return "provision_incomplete", {}
+        if (not state.get("push_token") or not state.get("fbns_auth") or
+                state.get("stage") not in (None, "http_uncertain", "awaiting_delivery", "delivered")):
+            return "provision_incomplete", {}
+        state["registration_pending"] = state.get("stage") != "delivered"
         client = _make_client(session_path, state, fingerprint, account_fingerprint, account_label)
     except Exception as exc:
-        reason = "passive_fbns_state_unavailable"
-        LOGGER.error(
-            "FBNS passivo indisponivel (%s); nenhuma chamada HTTP de autenticacao/registro sera tentada.",
-            type(exc).__name__,
-        )
-        write_heartbeat("degraded", {"reason": reason, "error_type": type(exc).__name__})
-        while True:
-            time.sleep(60)
-            write_heartbeat("degraded", {"reason": reason, "error_type": type(exc).__name__})
+        return reason, {"error_type": type(exc).__name__, "category": "passive_fbns_state_unavailable"}
     LOGGER.info("Sessao dedicada de notificacoes carregada para a conta '%s'.", account_label)
 
     retry_delay = 5
@@ -450,16 +411,21 @@ def run() -> None:
                 LOGGER.warning("FBNS conectado ao MQTT, mas registro de push sem confirmacao; estado degradado.")
             else:
                 LOGGER.info("FBNS conectado passivamente ao MQTT com registro de push provisionado.")
+            last_ping = time.monotonic()
             while True:
                 try:
                     client.fbns_read_once()
                 except TimeoutError:
+                    pass
+                if time.monotonic() - last_ping >= 9:
                     if not fbns.ping():
                         raise ConnectionError("FBNS heartbeat nao foi confirmado")
+                    last_ping = time.monotonic()
+                    METRICS["last_ping"] = int(time.time())
                 retry_delay = 5
                 _write_connection_heartbeat(state)
         except Exception as exc:
-            mqtt_credentials_rejected = _mqtt_credentials_rejected(exc)
+            mqtt_credentials_rejected = rejected(exc)
             if mqtt_credentials_rejected:
                 reason = "fbns_credentials_rejected"
                 LOGGER.error(
@@ -470,9 +436,7 @@ def run() -> None:
                 write_heartbeat("degraded", {"reason": reason, "error_type": type(exc).__name__})
                 with contextlib.suppress(Exception):
                     client.fbns_disconnect()
-                while True:
-                    time.sleep(60)
-                    write_heartbeat("degraded", {"reason": reason, "error_type": type(exc).__name__})
+                return reason, {"error_type": type(exc).__name__}
             LOGGER.warning(
                 "Conexao FBNS caiu (%s, detalhe=%s); nova tentativa em %ss.",
                 type(exc).__name__,
@@ -484,6 +448,8 @@ def run() -> None:
                 client.fbns_disconnect()
             time.sleep(retry_delay + random.uniform(0, min(3, retry_delay / 2)))
             retry_delay = min(retry_delay * 2, 60)
+            METRICS["reconnects"] += 1
+            client = _make_client(session_path, state, fingerprint, account_fingerprint, account_label)
 
 
 def _safe_error_summary(exc: Exception) -> str:
