@@ -79,13 +79,30 @@ reuse the main installation's account session or data. Add exactly one
 `data-fbns-pilot/config/instagram_accounts.json` and
 `data-fbns-pilot/config/instagrapi_fbns_state.json` before starting it.
 
-While waiting, the pilot makes no Instagram polling requests. After a matching
+By default, the pilot makes no Instagram polling requests. Only the optional
+`protected` Compose profile enables periodic checks. After a matching
 push, the capture account resolves the manifest on demand. If the event has no
 broadcast ID, this may require up to three authenticated calls: resolve the profile
 ID, read the story feed, and, if needed, fetch live information. It uses one
 account, without rotation, polling, or API retries. If FBNS drops, there is no
 polling fallback. Keep the pilot separate until notifications and recording
 both work end to end.
+
+**Does your target share live links in a broadcast channel?** The experimental
+Direct observer does not need FBNS registration. Set `PILOT_TARGET` to one
+lowercase username without @. Start with `REALTIME_FORWARD_LIVE=false`:
+
+```sh
+docker compose -f compose.fbns-pilot.yml run --rm --no-deps realtime-observer python -m live_archive.fbns_listener.observer --check
+docker compose -f compose.fbns-pilot.yml up -d realtime-observer
+docker compose -f compose.fbns-pilot.yml logs -f realtime-observer
+```
+
+The check only validates local options. Confirm the `thread_tag` against known
+channel posts, then put it in `REALTIME_THREAD` in your private `.env`. Only
+after verifying a real match should you enable `REALTIME_FORWARD_LIVE=true`
+and repeat the up command. This requires a fresh live link with a broadcast
+ID. No shared link means no detection via Direct. Never commit session files.
 
 The pilot dashboard binds to `127.0.0.1:18080`. To access it remotely, open a
 local SSH tunnel with `ssh -N -L 18080:127.0.0.1:18080 user@server`; do not

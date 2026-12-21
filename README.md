@@ -76,15 +76,17 @@ O detector usa uma integração não oficial. A gravação depende dos segmentos
 
 Após editar o `.env`, aplique as mudanças com `docker compose up -d`.
 
-O piloto `compose.fbns-pilot.yml` roda sem poller. Use um diretório de dados
+O piloto `compose.fbns-pilot.yml` roda sem consultas periódicas por padrão. Use um diretório de dados
 separado. Configure uma conta `notification_only` para receber eventos e uma
 `capture` para resolver a transmissão após um aviso. Não compartilhe sessões.
 O listener passivo requer estado FBNS provisionado. No piloto, o estado fica em
 `/data/config/instagrapi_fbns_state.json`; no Compose principal, em
 `/data/instagrapi_fbns_state.json` no volume separado `fbns_state`.
-Não há consultas periódicas de reserva no piloto.
+Somente o perfil Compose `protected` ativa consultas periódicas. Ele não é necessário para usar o Direct.
 
-Para observar o Direct sem iniciar gravações, veja o [teste Realtime](docs/realtime.md).
+**Seu perfil alvo compartilha lives em um canal?** Veja o [piloto Direct](docs/realtime.md).
+Ele não exige registro FBNS. Comece em observação e confirme o canal antes de liberar
+a captura. Se o perfil não compartilhar a live, esse método sozinho não a detectará.
 
 O dashboard do piloto fica restrito a `127.0.0.1:18080`. Defina
 `PILOT_DASHBOARD_PASSWORD` no `.env` ou no ambiente do shell e acesse por um

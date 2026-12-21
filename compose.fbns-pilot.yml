@@ -35,6 +35,10 @@ services:
   realtime-observer:
     <<: *app
     profiles: ["experimental"]
+    environment:
+      <<: *pilot_env
+      REALTIME_THREAD: ${REALTIME_THREAD:-}
+      REALTIME_FORWARD_LIVE: ${REALTIME_FORWARD_LIVE:-false}
     restart: "no"
     volumes:
       - ./data-fbns-pilot:/data:ro

@@ -9,6 +9,20 @@ from live_archive.fbns_listener import delivery, listener as l, media, observer,
 
 
 class PilotTests(unittest.TestCase):
+    def test_realtime_configuration(self):
+        import io
+        env = {"REALTIME_FORWARD_LIVE": "true", "REALTIME_THREAD": "123"}
+        parse = observer.options
+        self.assertFalse(parse([], {}, ["example"]).forward_live)
+        self.assertTrue(parse(["--check"], env, ["example"]).forward_live)
+        self.assertFalse(parse(["--no-forward-live"], env, ["example"]).forward_live)
+        self.assertFalse(parse(["--thread", "456"], env, ["example"]).forward_live)
+        for bad in ("", "https://example.org", "not-an-id"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parse([], dict(env, REALTIME_THREAD=bad), ["example"])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parse([], env, ["example", "other"])
+
     def test_local_recording_does_not_claim_upload(self):
         from live_archive import tasks
 

@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 
@@ -152,15 +153,34 @@ def observe(client, allowed, attempts=4, *, forward=False):
         time.sleep(10 * 2**attempt)
 
 
+def options(argv, env, targets):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--thread", default=env.get("REALTIME_THREAD", "").strip())
+    parser.add_argument('--once', action='store_true')
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--forward-live", action=argparse.BooleanOptionalAction)
+    args = parser.parse_args(argv)
+    configured = env.get("REALTIME_FORWARD_LIVE", "false").strip().lower()
+    if configured not in ("true", "false"):
+        parser.error("REALTIME_FORWARD_LIVE must be true or false")
+    if args.forward_live is None:
+        args.forward_live = configured == "true" and args.thread == env.get("REALTIME_THREAD", "").strip()
+    if args.thread and not re.fullmatch(r"[0-9a-f]{20}|[0-9]{1,64}", args.thread):
+        parser.error("Expected a numeric thread ID or a 20-character thread tag")
+    if args.forward_live and not args.thread:
+        parser.error("Forwarding requires a verified REALTIME_THREAD")
+    if len(targets) != 1 or not re.fullmatch(r"[a-z0-9_.]{1,30}", targets[0]):
+        parser.error("Set PILOT_TARGET to one lowercase username without @")
+    return args
+
+
 if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--thread", default="")
-    parser.add_argument('--once', action='store_true')
-    parser.add_argument('--forward-live', action='store_true')
-    args = parser.parse_args()
-    if args.forward_live and not re.fullmatch(r"[0-9a-f]{20}|[0-9]{1,64}", args.thread):
-        parser.error("--forward-live requires an approved --thread")
+    args = options(None, os.environ, l.TARGETS)
+    if args.check:
+        print(json.dumps(dict(thread_configured=bool(args.thread), forwarding=args.forward_live,
+                              network_checked=False)))
+        raise SystemExit(0)
     try:
         with exclusive(l.HEARTBEAT_FILE.with_name("realtime.json")):
             client, _ = restore("direct_v2/inbox/")
