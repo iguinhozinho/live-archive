@@ -25,6 +25,8 @@ services:
     environment:
       <<: *pilot_env
       PILOT_TARGET_ID: ${PILOT_TARGET_ID:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     command: ["python", "-m", "live_archive.protected_poll"]
     depends_on: [ipc-server, worker]
     logging:

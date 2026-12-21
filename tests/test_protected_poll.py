@@ -6,6 +6,24 @@ from live_archive import protected_poll as p
 
 
 class ProtectedPollTest(unittest.TestCase):
+    def test_alert_only_on_coverage_transition(self):
+        state = {}
+        with patch.object(p, "read_runtime_state", return_value=state), patch.object(
+            p, "update_runtime_state", side_effect=state.update
+        ), patch.object(p, "read_fbns_health", return_value={"active": False}) as health, patch.object(
+            p, "send_message", return_value=True
+        ) as send:
+            for status in ("offline", "unknown", "unavailable", "unknown", "offline", "offline"):
+                p.notify_coverage(status)
+            self.assertEqual(send.call_count, 2)
+            health.return_value = {"active": True}
+            p.notify_coverage("unavailable")
+            self.assertEqual(send.call_count, 2)
+            health.return_value = {"active": False}
+            send.return_value = False
+            p.notify_coverage("unknown")
+            self.assertFalse(state["protected_blind"])
+
     def test_grouped_broadcasts(self):
         live = dict(id=123, broadcast_status="active", broadcast_owner={"pk":99})
         other = dict(live, id=456, broadcast_owner={"pk":88})

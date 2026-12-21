@@ -14,6 +14,8 @@ from live_archive.config import LOG_DIR, TARGETS, RECORDING_LOCK_MAX_AGE_SECONDS
 from live_archive.fbns_listener import delivery
 from live_archive.fbns_listener.listener import SOCKET_PATH
 from live_archive.fbns_listener.pilot import exclusive
+from live_archive.fbns_status import read_fbns_health
+from live_archive.notifier import send_message
 from live_archive.operational_state import read_runtime_state, update_runtime_state
 
 INTERVAL = 600
@@ -141,6 +143,26 @@ def check(uid):
     return status, "story_feed", bid
 
 
+def notify_coverage(status):
+    # The experimental Direct observer cannot trigger a recording.
+    try:
+        polling = status in ("offline", "live")
+        blind = not polling and not read_fbns_health()["active"]
+        if read_runtime_state().get("protected_blind", False) == blind:
+            return
+        if blind:
+            message = ("Detecção indisponível: a consulta não confirmou o estado da live "
+                       "e o push não está ativo. Uma transmissão pode passar despercebida.")
+        elif polling:
+            message = "A consulta de lives voltou a responder. Isso não confirma uma gravação."
+        else:
+            message = "O recebimento de avisos por push voltou a ficar ativo."
+        if send_message(message, max_retries=1):
+            update_runtime_state(protected_blind=blind)
+    except Exception as exc:
+        print(f"coverage_alert_error={type(exc).__name__}", flush=True)
+
+
 def recording_active(state, target):
     if state.get("capture_status") != "starting" or state.get("capture_target") != target:
         return False
@@ -174,6 +196,7 @@ def run():
             print(f"story_feed: {status} ({reason})", flush=True)
             update_runtime_state(last_round_at=time.time(), last_round_status=status, last_round_reason=reason,
                                  next_story_check=time.time() + INTERVAL)
+            notify_coverage(status)
             time.sleep(INTERVAL)
 
 
