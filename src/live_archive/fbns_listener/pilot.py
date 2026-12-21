@@ -33,6 +33,11 @@ def single_http(client, allowed):
         if endpoint in used or endpoint not in allowed:
             raise RuntimeError("unexpected second HTTP request")
         used.add(endpoint)
+        # _send_private_request skips the SDK wrapper that attaches authorization.
+        headers = dict(kwargs.get("headers") or {})
+        if client.authorization and not any(k.lower() == "authorization" for k in headers):
+            headers["Authorization"] = client.authorization
+            kwargs["headers"] = headers
         client._send_private_request(endpoint, *args, **kwargs)
         return client.last_json
 

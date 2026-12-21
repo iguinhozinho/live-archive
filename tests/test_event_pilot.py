@@ -102,13 +102,14 @@ class PilotTests(unittest.TestCase):
 
     def test_single_http_never_retries(self):
         client = Mock()
+        client.authorization = "synthetic"
         pilot.single_http(client, {"push/register/"})
         client._send_private_request.side_effect = TimeoutError()
         with self.assertRaises(TimeoutError):
             client.private_request("push/register/")
         with self.assertRaises(RuntimeError):
             client.private_request("push/register/")
-        client._send_private_request.assert_called_once()
+        client._send_private_request.assert_called_once_with("push/register/", headers={"Authorization": "synthetic"})
 
     def test_uncertain_registration_is_not_repeated(self):
         source = self.path.with_name("session.json")
