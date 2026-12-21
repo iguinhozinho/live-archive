@@ -39,6 +39,7 @@ services:
       <<: *pilot_env
       REALTIME_THREAD: ${REALTIME_THREAD:-}
       REALTIME_FORWARD_LIVE: ${REALTIME_FORWARD_LIVE:-false}
+      DIRECT_SETTINGS_FILE: /data/config/direct.json
     restart: "no"
     volumes:
       - ./data-fbns-pilot:/data:ro
@@ -70,6 +71,7 @@ services:
       INSTAGRAM_ACCOUNTS_FILE: /data/config/instagram_accounts.json
       DASHBOARD_BIND_HOST: 0.0.0.0
       DASHBOARD_PORT: "8080"
+      DIRECT_SETTINGS_FILE: /data/config/direct.json
       DASHBOARD_ADMIN_PASSWORD: ${PILOT_DASHBOARD_PASSWORD:?set PILOT_DASHBOARD_PASSWORD}
       LOG_FILE: /data/logs/dashboard.log
       LOG_ROTATION_ENABLED: "true"

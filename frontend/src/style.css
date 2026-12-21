@@ -326,3 +326,14 @@ button.telemetry-chip { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.direct-control {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.direct-control span { color: var(--text-muted); }
+.direct-control input { margin-right: 8px; }
+.direct-control button { max-width: 100%; white-space: normal; }

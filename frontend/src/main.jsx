@@ -1642,7 +1642,52 @@ function AccountListBlock({ manager }) {
 }
 
 // Dedicated Full-Page Account Desk View
-function AccountsDeskView({ initialAccounts, selectedLabel, onRefreshTelemetry }) {
+function DirectControl({ state, refresh }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [confirmed, setConfirmed] = useState('')
+  const enabled = state.active || state.forward
+  const candidate = state.online && !enabled && state.candidate
+  const identity = [state.target, candidate, state.seen].join(':')
+
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      await requestJson('/api/admin/direct', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: state.target, tag: candidate, seen: state.seen, forward: !enabled }),
+      })
+      setConfirmed('')
+      await refresh()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="noc-panel direct-control" aria-label="Direct">
+      <strong>Direct · @{state.target}</strong>
+      <span>{!state.online ? 'Observador indisponível ou sem suporte ao painel'
+        : state.active ? 'Encaminhamento ativo' : state.forward ? 'Aguardando aplicação' : 'Em observação'}</span>
+      {candidate && <label>
+        <input type="checkbox" checked={confirmed === identity}
+          onChange={e => setConfirmed(e.target.checked ? identity : '')} />
+        Confirmo que o link recebido em {new Date(state.seen * 1000).toLocaleString('pt-BR')} veio do canal correto ({candidate}).
+      </label>}
+      {state.online && !enabled && !candidate && <span>Aguardando um link de live com ID da transmissão.</span>}
+      {(enabled || candidate) && <button type="button" className="btn-action" onClick={save}
+        disabled={busy || (!enabled && confirmed !== identity)}>
+        {enabled ? 'Desativar encaminhamento' : 'Gravar próximas lives deste canal'}
+      </button>}
+      {error && <span role="alert">{error}</span>}
+    </section>
+  )
+}
+
+function AccountsDeskView({ initialAccounts, selectedLabel, onRefreshTelemetry, direct }) {
   const manager = useAccountManager(initialAccounts, selectedLabel, onRefreshTelemetry)
 
   return (
@@ -1667,6 +1712,7 @@ function AccountsDeskView({ initialAccounts, selectedLabel, onRefreshTelemetry }
           <AccountFormBlock manager={manager} />
         </div>
       </div>
+      {direct && <DirectControl state={direct} refresh={onRefreshTelemetry} />}
     </div>
   )
 }
@@ -1803,6 +1849,7 @@ function App() {
         {/* TAB 2: FULL ACCOUNTS & ROTATION DESK */}
         {activeTab === 'accounts' && (
           <AccountsDeskView
+            direct={dashboard.data?.direct_control}
             initialAccounts={accounts}
             selectedLabel={drawerState.selectedLabel}
             onRefreshTelemetry={() => dashboard.refresh(true)}

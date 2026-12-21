@@ -10,6 +10,7 @@ import time
 
 from live_archive.fbns_listener import listener as l, signals
 from live_archive.fbns_listener.pilot import exclusive, restore
+from live_archive.direct_settings import selection
 
 
 def describe(event, payload, allowed, targets):
@@ -80,6 +81,9 @@ def observe(client, allowed, attempts=4, *, forward=False):
     status = l.HEARTBEAT_FILE.with_name("realtime.json")
 
     def report(state):
+        if os.getenv("DIRECT_SETTINGS_FILE") and len(l.TARGETS) == 1:
+            metrics["control_target"] = l.TARGETS[0]
+            metrics["forward_enabled"] = selection(l.TARGETS, allowed, forward)[1]
         l._write_auth_state(status, dict(status=state, details=metrics, timestamp=int(time.time()*1000)))
 
     def handle(event, payload):
@@ -91,13 +95,17 @@ def observe(client, allowed, attempts=4, *, forward=False):
         if event == "iris_sub_response":
             print('{"iris":"response_received"}', flush=True)
             return
-        row = describe(event, payload, allowed, l.TARGETS)
+        thread, enabled = selection(l.TARGETS, allowed, forward)
+        row = describe(event, payload, thread, l.TARGETS)
         metrics["last_event"] = int(time.time())
         if row["target"]:
             metrics["last_match"] = metrics["last_event"]
         print(json.dumps(row), flush=True)
-        if forward and event == "message":
-            signal = channel_signal(payload, allowed, l.TARGETS, metrics["last_event"])
+        if event == "message" and row["thread_tag"] and row["player"]:
+            if channel_signal(payload, row["thread_tag"], l.TARGETS, metrics["last_event"]):
+                metrics.update(candidate=row["thread_tag"], candidate_at=metrics["last_event"])
+        if enabled and event == "message":
+            signal = channel_signal(payload, thread, l.TARGETS, metrics["last_event"])
             if signal:
                 from live_archive.fbns_listener import delivery
                 try:

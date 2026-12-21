@@ -49,6 +49,19 @@ O listener usa o volume IPC para reenvio local; não remova volumes com eventos 
 
 ## Encaminhamento experimental
 
+No painel do piloto, abra **Contas → Direct**. Quando chegar um link de live
+do perfil alvo, compare o horário e o código com uma publicação conhecida.
+Uma mensagem privada também pode conter esse link. Se não puder confirmar a
+origem, mantenha o modo de observação. O aviso fica disponível por até 24 h
+enquanto o observador estiver conectado. Confirmar não grava eventos passados.
+
+O painel salva a seleção em `/data/config/direct.json`, com prioridade sobre
+o ambiente. O observador consulta esse arquivo local a cada evento, sem novo
+login. Para interromper, use **Desativar encaminhamento**. Uma troca de
+perfil invalida a seleção. Iniciar o serviço experimental ainda exige Compose.
+
+### Alternativa pelo ambiente (sem seleção salva)
+
 Antes de sair do modo observação, confirme o identificador do canal por um evento
 real. Somente depois, defina `REALTIME_FORWARD_LIVE=true` e execute
 `dc up -d realtime-observer`. Para voltar à observação, use `false` e reaplique.

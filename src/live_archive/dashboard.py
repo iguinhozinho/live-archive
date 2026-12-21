@@ -27,6 +27,7 @@ from live_archive.config import DOWNLOAD_DIR as _DOWNLOADS_DIR
 from live_archive.config import LOG_FILE as _LOG_FILE
 from live_archive.config import LOG_DIR as _LOG_DIR
 from live_archive.config import TARGETS as _TARGETS
+from live_archive import direct_settings
 
 PORT = 8080
 BIND_HOST = os.getenv("DASHBOARD_BIND_HOST", "127.0.0.1").strip() or "127.0.0.1"
@@ -269,6 +270,7 @@ def get_api_data() -> dict[str, object]:
         "status_color": status_color,
         "fbns_status": fbns_status,
         "realtime_summary": realtime_summary(),
+        "direct_control": direct_settings.panel(_TARGETS),
         "fbns_color": fbns_color,
         "fbns_reason": fbns_reason,
         "push_only": os.getenv("FBNS_ONLY", "").lower() in {"true", "1", "yes"},
@@ -389,6 +391,17 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(204)
             self.send_header("Set-Cookie", f"{AUTH_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict")
             self.end_headers()
+            return
+        if path == "/api/admin/direct":
+            if not self._require_auth():
+                return
+            try:
+                if self.headers.get_content_type() != "application/json":
+                    raise ValueError
+                direct_settings.save(_TARGETS, self._read_json_body())
+                self._send_json({"ok": True})
+            except (ValueError, OSError):
+                self._send_json({"error": "Não foi possível salvar. Verifique se o sinal ainda está disponível."}, status=400)
             return
         if path == "/api/admin/accounts":
             self._save_account()
