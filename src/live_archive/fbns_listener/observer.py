@@ -1,4 +1,4 @@
-"""Opt-in Direct observer. Never dispatches events to a recorder."""
+"""Direct observer. Dispatch disabled unless explicitly enabled for an approved thread."""
 import argparse
 import contextlib
 import hashlib
@@ -37,9 +37,45 @@ def describe(event, payload, allowed, targets):
                 target=bool(accepted and (matches or (owner and bid))))
 
 
-def observe(client, allowed, attempts=4):
+def channel_signal(payload, allowed, targets, now):
+    """Only fresh, newly added items with a single explicit live identity."""
+    msg = payload.get("message") if isinstance(payload, dict) else None
+    if not isinstance(msg, dict) or msg.get("op") != "add" or not allowed:
+        return None
+    path = re.fullmatch(r"/direct_v2/threads/([0-9]+)/items/([0-9]+)", str(msg.get("path")))
+    if not path or str(msg.get("item_id")) != path[2]:
+        return None
+    row = describe("message", payload, allowed, targets)
+    if not row["authorized"] or not row["player"]:
+        return None
+    timestamp = str(msg.get("timestamp", ""))
+    if not re.fullmatch("[0-9]{10}(?:[0-9]{3}){0,2}", timestamp):
+        return None
+    if not -10 <= now - int(timestamp) / 10 ** (len(timestamp) - 10) <= 120:
+        return None
+    pairs = list(signals.fields(msg))
+    if any(k in ("broadcast_status", "live_status") and v.lower() not in ("active", "live")
+           for k, v in pairs):
+        return None
+    links = {p for _, value in pairs for x in re.findall(r'https://[^\s"<>]+', value)
+             if (p := signals.player(x))}
+    if len(links) != 1:
+        return None
+    owner, bid = links.pop()
+    try:
+        explicit = signals.broadcast(msg)
+    except ValueError:
+        return None
+    if not bid or owner not in targets or explicit not in (None, bid):
+        return None
+    return dict(event="LIVE_START", target=owner, live_identifier=bid)
+
+
+def observe(client, allowed, attempts=4, *, forward=False):
     cursor = {}
     metrics = {"reconnects": 0}
+    if forward:
+        metrics["forward_enabled"] = True
     status = l.HEARTBEAT_FILE.with_name("realtime.json")
 
     def report(state):
@@ -59,6 +95,14 @@ def observe(client, allowed, attempts=4):
         if row["target"]:
             metrics["last_match"] = metrics["last_event"]
         print(json.dumps(row), flush=True)
+        if forward and event == "message":
+            signal = channel_signal(payload, allowed, l.TARGETS, metrics["last_event"])
+            if signal:
+                from live_archive.fbns_listener import delivery
+                try:
+                    delivery.submit(l.SOCKET_PATH, signal)
+                except Exception as exc:
+                    print(json.dumps({"delivery_error": type(exc).__name__}), flush=True)
 
     for attempt in range(attempts):
         metrics["reconnects"] = attempt
@@ -113,10 +157,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--thread", default="")
     parser.add_argument('--once', action='store_true')
+    parser.add_argument('--forward-live', action='store_true')
     args = parser.parse_args()
+    if args.forward_live and not re.fullmatch(r"[0-9a-f]{20}|[0-9]{1,64}", args.thread):
+        parser.error("--forward-live requires an approved --thread")
     try:
         with exclusive(l.HEARTBEAT_FILE.with_name("realtime.json")):
             client, _ = restore("direct_v2/inbox/")
-            observe(client, args.thread, 1 if args.once else 4)
+            observe(client, args.thread, 1 if args.once else 4, forward=args.forward_live)
     except Exception as exc:
         raise SystemExit(type(exc).__name__) from None

@@ -27,7 +27,7 @@ dc run --rm --no-deps realtime-observer python -m live_archive.fbns_listener.obs
 ~~~
 
 Procure authorized=true e target=true no compartilhamento real. MQTT e resposta
-Iris não comprovam entrega. O observador não chama o gravador. Cada início faz
+Iris não comprovam entrega. Por padrão, o observador não chama o gravador. Cada início faz
 uma sincronização; não reinicie repetidamente. Sem evento, não há polling de reserva.
 
 ## FBNS independente
@@ -44,6 +44,12 @@ awaiting_delivery ainda exige um push legítimo. delivered não prova captura.
 O listener usa o volume IPC para reenvio local; não remova volumes com eventos pendentes.
 
 ## Importação local de perfil existente
+
+Antes de sair do modo observação, confirme o identificador do canal por um evento
+real. Somente depois, com o observador anterior parado, é possível habilitar
+o encaminhamento com `--thread "$tag" --forward-live`. Apenas itens novos de até
+120 segundos com link do perfil alvo e ID explícito da transmissão entram na fila.
+O serviço experimental não reinicia automaticamente.
 
 Somente com um JSON de configurações do instagrapi da mesma conta de avisos,
 com identidade de dispositivo e autorização salvas. Não use cookies.txt ou HAR.

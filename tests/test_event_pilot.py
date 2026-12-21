@@ -77,6 +77,20 @@ class PilotTests(unittest.TestCase):
         self.assertNotIn("instagram.com", json.dumps(rows))
         self.assertTrue(rows[0]["has_broadcast_id"])
 
+    def test_channel_signal_is_bound_to_fresh_item(self):
+        msg = dict(path="/direct_v2/threads/99/items/123", op="add", item_id="123",
+                   timestamp=1700000000000000, text="Live https://instagram.com/creator/live/?broadcast_id=456")
+        def extract(thread="99", **changes):
+            return observer.channel_signal({"message": dict(msg, **changes)}, thread, ["creator"], 1700000005)
+        self.assertEqual(extract(), dict(event="LIVE_START", target="creator", live_identifier="456"))
+        self.assertIsNone(extract("98"))
+        self.assertIsNone(extract(""))
+        for change in (dict(op="replace"), dict(timestamp=1600000000), dict(item_id="9"),
+                       dict(broadcast_id="999"), dict(broadcast_status="ended"),
+                       dict(text="https://instagram.com/other/live/?broadcast_id=456"),
+                       dict(text="https://instagram.com/creator/live/")):
+            self.assertIsNone(extract(**change))
+
     def test_one_sync_across_disconnects_and_no_idle_http(self):
         client = l.Client()
         client.realtime_on = Mock(wraps=client.realtime_on)

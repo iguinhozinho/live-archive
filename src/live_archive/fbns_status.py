@@ -26,6 +26,8 @@ def realtime_summary():
         if status == "rejected":
             return "Direct: acesso recusado"
         if status == "connected" and 0 <= time.time() - data["timestamp"]/1000 <= 60:
+            if data.get("details", {}).get("forward_enabled") is True:
+                return "Direct: encaminhamento habilitado para um canal"
             return "Direct: em observação, sem gravação"
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         pass
