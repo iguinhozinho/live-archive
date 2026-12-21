@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from http.cookiejar import MozillaCookieJar
 from contextlib import contextmanager
@@ -97,8 +98,8 @@ def _is_rate_limit_error(exc: Exception) -> bool:
     if isinstance(exc, PleaseWaitFewMinutes) or _http_status_code(exc) == 429:
         return True
     message = str(exc).lower()
-    return any(marker in message for marker in (
-        "429", "rate_limit", "rate limit", "please_wait", "too many requests",
+    return bool(re.search(r"(?<!\d)429(?!\d)", message)) or any(marker in message for marker in (
+        "rate_limit", "rate limit", "please_wait", "too many requests",
     ))
 
 
@@ -110,7 +111,7 @@ def _is_auth_rejection_error(exc: Exception) -> bool:
         return True
     message = str(exc).lower()
     if any(marker in message for marker in (
-        "401", "403", "unauthorized", "not authorized", "login_required",
+        "unauthorized", "not authorized", "login_required",
         "login required", "challenge", "checkpoint", "two_factor",
         "authentication failed", "manual verification", "account suspended",
     )):
@@ -211,12 +212,12 @@ def _describe_auth_error(method: str, exc: Exception) -> str:
 
 def _requires_manual_auth_action(exc: Exception) -> bool:
     """Nao repetir login apos desafio, bloqueio ou limitacao do Instagram."""
-    if isinstance(exc, (LoginRequired, ChallengeRequired, TwoFactorRequired, PleaseWaitFewMinutes)):
+    if isinstance(exc, (LoginRequired, ChallengeRequired, TwoFactorRequired)) or _is_rate_limit_error(exc):
         return True
     detail = f"{type(exc).__name__} {exc}".lower()
     return any(marker in detail for marker in (
         "login_required", "challenge_required", "checkpoint_required", "accountsuspended",
-        "two_factor_required", "please_wait", "rate_limit", "429",
+        "two_factor_required", "please_wait", "rate_limit",
     ))
 
 
@@ -294,11 +295,11 @@ def _invalidate_client(account: InstagramAccount) -> None:
 
 
 def _is_persistent_auth_error(message: str) -> bool:
+    if re.search(r"(?<!\d)40[13](?!\d)", message):
+        return True
     patterns = (
         "invalid sessionid",
         "blacklist",
-        "401",
-        "403",
         "unauthorized",
         "not authorized",
         "login required",

@@ -70,6 +70,15 @@ class ProtectedPollTest(unittest.TestCase):
         self.assertEqual(client.private_request.call_count, 4)
         self.pool.mark_cooldown.assert_called_once_with(self.capture, 30, "story_api_error")
 
+    def test_numeric_ids_are_not_http_codes(self):
+        exc = RuntimeError("request id=14014034290")
+        self.assertFalse(p.m._is_auth_rejection_error(exc))
+        self.assertFalse(p.m._is_rate_limit_error(exc))
+        self.assertFalse(p.m._requires_manual_auth_action(exc))
+        for code in ("401", "403"):
+            self.assertTrue(p.m._is_auth_rejection_error(RuntimeError("HTTP " + code)))
+        self.assertTrue(p.m._is_rate_limit_error(RuntimeError("HTTP 429")))
+
     def test_pause_and_multiple_accounts(self):
         self.pool._is_on_cooldown.return_value = True
         self.assertEqual(p.check("99")[0], "unavailable")
