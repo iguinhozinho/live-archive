@@ -43,3 +43,13 @@ class ProtectedPollTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.identify({"status":"ok"}, "99")
         self.assertIsNone(p.identify({"status":"ok","reel":None}, "99"))
+
+    def test_recording_pause_expires(self):
+        state = dict(capture_status="starting", capture_target="example", capture_started_at=100)
+        with patch.object(p, "LOG_DIR") as root, patch.object(p.time, "time", return_value=110):
+            root.glob.return_value = [Path("recording_test.lock")]
+            self.assertTrue(p.recording_active(state, "example"))
+            self.assertFalse(p.recording_active(state, "other"))
+            state["capture_started_at"] = -p.RECORDING_LOCK_MAX_AGE_SECONDS
+            self.assertFalse(p.recording_active(state, "example"))
+        self.assertGreaterEqual(p.INTERVAL, 600)

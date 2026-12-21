@@ -9,7 +9,7 @@ export function resolveDetectionLabel(status) {
 export function resolvePollingModeLabel(mode) {
   const normalized = String(mode || '').toLowerCase().trim()
   if (normalized === 'normal') return 'Verificações regulares'
-  if (normalized === 'protected') return 'Uma conta · 5 min'
+  if (normalized === 'protected') return 'Uma conta · 10 min'
   if (normalized === 'disabled') return 'Somente avisos de live (sem consultas)'
   const fallbackInterval = normalized.match(/^fallback_(\d+)_min$/)
   if (fallbackInterval) return `Verificação de segurança a cada ${fallbackInterval[1]} min`

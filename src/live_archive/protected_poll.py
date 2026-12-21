@@ -7,13 +7,13 @@ from urllib.parse import urlsplit
 
 from live_archive import monitor as m
 from live_archive.account_pool import AccountPool
-from live_archive.config import LOG_DIR, TARGETS
+from live_archive.config import LOG_DIR, TARGETS, RECORDING_LOCK_MAX_AGE_SECONDS
 from live_archive.fbns_listener import delivery
 from live_archive.fbns_listener.listener import SOCKET_PATH
 from live_archive.fbns_listener.pilot import exclusive
 from live_archive.operational_state import read_runtime_state, update_runtime_state
 
-INTERVAL = 300
+INTERVAL = 600
 
 
 def identify(payload, uid):
@@ -89,13 +89,26 @@ def check(uid):
     return status, "story_feed", bid
 
 
+def recording_active(state, target):
+    if state.get("capture_status") != "starting" or state.get("capture_target") != target:
+        return False
+    age = time.time() - float(state.get("capture_started_at") or 0)
+    return 0 <= age < RECORDING_LOCK_MAX_AGE_SECONDS and any(LOG_DIR.glob("recording_*.lock"))
+
+
 def run():
     uid = os.environ["PILOT_TARGET_ID"]
     if len(TARGETS) != 1 or not re.fullmatch("[0-9]{1,24}", uid):
         raise SystemExit("Expected one target and its numeric ID")
     with exclusive(LOG_DIR / "protected_poll.json"):
         while True:
-            remaining = read_runtime_state().get("next_story_check", 0) - time.time()
+            state = read_runtime_state()
+            if recording_active(state, TARGETS[0]):
+                update_runtime_state(next_story_check=time.time() + 30, polling_mode="protected")
+                time.sleep(30)
+                continue
+            remaining = max(state.get("next_story_check", 0),
+                            state.get("last_round_at", 0) + INTERVAL) - time.time()
             if remaining > 0:
                 time.sleep(remaining)
                 continue
