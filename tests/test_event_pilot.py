@@ -163,3 +163,11 @@ class PilotTests(unittest.TestCase):
             self.path.with_name("realtime.json").write_text(json.dumps({
                 "status": "sync_failed", "details": {"http_status": 400, "body": "private"}}))
             self.assertEqual(fbns_status.realtime_summary(), "Direct: falha na sincronização (HTTP 400)")
+
+    def test_status_updates_do_not_start_capture(self):
+        event = {"t": "creator", "broadcast_id": "123"}
+        for kind in ("live_broadcast_ended", "ig_live_broadcast_status_subscribe", "live_broadcast_preview"):
+            self.assertIsNone(signals.match(dict(event, c=kind), ["creator"]))
+            self.assertIsNone(signals.match(dict(event, c="live_broadcast", collapseKey=kind), ["creator"]))
+        self.assertEqual(signals.match(dict(event, c="ig_live_broadcast_start_notification_type"),
+                                       ["creator"]), "creator")

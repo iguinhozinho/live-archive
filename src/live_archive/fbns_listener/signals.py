@@ -57,10 +57,13 @@ def broadcast(value):
 def match(payload, targets):
     values = list(fields(payload))
     links = {p[0] for _, item in values if (p := player(item.strip()))}
-    kind = " ".join(str(payload.get(k, "")) for k in ("c", "collapse_key", "collapseKey")).lower()
-    if "live_broadcast" not in kind:
-        if "channel" not in kind or not links:
-            return None
+    kinds = {str(payload.get(k) or "").strip().lower() for k in ("c", "collapse_key", "collapseKey")}
+    starts = {"live_broadcast", "live_broadcast_start", "live_broadcast_started",
+              "ig_live_broadcast_start_notification_type"}
+    if any("live_broadcast" in kind and kind not in starts for kind in kinds):
+        return None
+    if not kinds.intersection(starts) and not (links and any("channel" in k for k in kinds)):
+        return None
     names = {v.lower().lstrip("@") for k, v in values if k in ("username", "owner_username")}
     if not names and not links:
         names = {word.lower() for k, v in values if k in ("title", "body", "message", "t", "m")
