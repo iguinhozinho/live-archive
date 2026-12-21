@@ -228,12 +228,13 @@ def _release_recording_lock(lock_path: Optional[Path]) -> None:
         lock_path.unlink(missing_ok=True)
 
 
-def _mark_recording_completed(target_user: str, live_identifier: str | None) -> None:
+def _mark_recording_completed(target_user: str, live_identifier: str | None, *, local=False) -> None:
     if not live_identifier:
         return
     marker = _recording_lock_path(target_user, live_identifier).with_suffix(".completed.json")
     temp = marker.with_suffix(".tmp")
-    temp.write_text(json.dumps({"uploaded_at": time.time()}), encoding="utf-8")
+    key = "saved_locally_at" if local else "uploaded_at"
+    temp.write_text(json.dumps({key: time.time()}), encoding="utf-8")
     os.replace(temp, marker)
 
 
@@ -324,6 +325,12 @@ def _run_live_pipeline(
     if quality_suspicious:
         log.warning("Gravacao suspeita para @%s: %s", target_user, "; ".join(quality_issues))
         notify_recording_quality_warning(target_user, quality_report.telegram_text(target_user))
+
+    if os.getenv("LOCAL_RECORDING_ONLY", "").strip().lower() == "true":
+        log.info("Gravacao finalizada localmente. Envio ao Drive desativado.")
+        _update_capture_state(capture_status="saved_locally", capture_uploaded_at=None, capture_error="")
+        _mark_recording_completed(target_user, live_identifier, local=True)
+        return True
 
     log.info("Download concluido, enviando para o Drive...")
     success = _upload_with_retries(filepath, log)

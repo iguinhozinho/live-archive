@@ -86,6 +86,7 @@ services:
       <<: *pilot_env
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      LOCAL_RECORDING_ONLY: ${LOCAL_RECORDING_ONLY:-false}
       RCLONE_FOLDER: ${RCLONE_FOLDER:-Live-Archive}
       RCLONE_REMOTE: ${RCLONE_REMOTE:-gdrive}
     restart: unless-stopped

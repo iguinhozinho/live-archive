@@ -9,6 +9,21 @@ from live_archive.fbns_listener import delivery, listener as l, media, observer,
 
 
 class PilotTests(unittest.TestCase):
+    def test_local_recording_does_not_claim_upload(self):
+        from live_archive import tasks
+
+        self.enterContext(patch.dict("os.environ", LOCAL_RECORDING_ONLY="true"))
+        self.enterContext(patch.object(tasks, "LOG_DIR", self.path.parent))
+        for name, result in (("get_notification_manifest_url", "mock"), ("check_disk_space", True),
+                             ("download_live", "clip.mkv"), ("build_recording_quality_report", Mock(suspicious=False, issues=[]))):
+            self.enterContext(patch.object(tasks, name, return_value=result))
+        with patch.object(tasks, "_upload_with_retries") as upload, patch.object(tasks, "_update_capture_state") as state:
+            self.assertTrue(tasks._run_live_pipeline("example", Mock(), False, "123", trigger_source="fbns"))
+            upload.assert_not_called()
+            self.assertEqual(state.call_args.kwargs["capture_status"], "saved_locally")
+        marker = tasks._recording_lock_path("example", "123").with_suffix(".completed.json")
+        self.assertEqual(set(json.loads(marker.read_text())), {"saved_locally_at"})
+
     def setUp(self):
         self.path = Path(self.enterContext(TemporaryDirectory())) / "state.json"
         self.enterContext(patch.object(l, "AUTH_STATE_FILE", self.path))
