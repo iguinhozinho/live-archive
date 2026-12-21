@@ -58,3 +58,14 @@ dc run --rm -T --no-deps worker python -m live_archive.fbns_listener.pilot diagn
 
 O arquivo deve ficar fora do repositório, com permissão 0600. Não execute
 o provisionamento só porque a importação passou: a sessão não foi testada na rede.
+
+## Verificação protegida (opcional)
+
+Para um único alvo, defina PILOT_TARGET_ID com o ID numérico do perfil,
+PILOT_PUSH_ONLY=false e COMPOSE_PROFILES=protected no .env do piloto.
+Use docker compose -f compose.fbns-pilot.yml up -d --build.
+Apenas uma conta capture habilitada consulta o Story Feed, com intervalo mínimo
+de cinco minutos. Não há troca de conta. Falhas inconclusivas pausam por 30 min;
+rejeições exigem revisão. O perfil experimental do Direct permanece desligado.
+Ao trocar de alvo, atualize também o ID. Para desligar, pare protected-poller
+antes de remover o perfil e restaure PILOT_PUSH_ONLY=true.

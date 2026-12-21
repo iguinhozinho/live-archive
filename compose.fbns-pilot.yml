@@ -18,6 +18,18 @@ x-app: &app
     - ipc:/tmp/ipc
 
 services:
+  protected-poller:
+    <<: *app
+    profiles: ["protected"]
+    restart: unless-stopped
+    environment:
+      <<: *pilot_env
+      PILOT_TARGET_ID: ${PILOT_TARGET_ID:-}
+    command: ["python", "-m", "live_archive.protected_poll"]
+    depends_on: [ipc-server, worker]
+    logging:
+      driver: local
+      options: {max-size: "5m", max-file: "2"}
   realtime-observer:
     <<: *app
     profiles: ["experimental"]
@@ -44,7 +56,7 @@ services:
     restart: unless-stopped
     environment:
       TARGETS: ${PILOT_TARGET:?set PILOT_TARGET to a test profile}
-      FBNS_ONLY: "true"
+      FBNS_ONLY: "${PILOT_PUSH_ONLY:-true}"
       FBNS_ACCOUNT_DATA_ROOT: /data
       FBNS_AUTH_STATE_FILE: /data/config/instagrapi_fbns_state.json
       FBNS_STRICT_TARGET_MATCH: "true"

@@ -593,7 +593,9 @@ function NocHeader({
 function TelemetryGrid({ data }) {
   const runtime = data?.runtime || {}
   const disk = data?.disk || {}
-  const lastRound = runtime.last_round_status || 'waiting'
+  const protectedPoll = runtime.polling_mode === 'protected'
+  const stale = protectedPoll && Date.now() / 1000 > Number(runtime.next_story_check || 0) + 90
+  const lastRound = stale ? 'unavailable' : runtime.last_round_status || 'waiting'
   const pushOnly = data?.push_only
   const pushReady = data?.fbns_status === 'ativo'
   const detectionTone = pushOnly ? (pushReady ? 'good' : 'warn') : resolveDetectionTone(lastRound)
@@ -630,7 +632,9 @@ function TelemetryGrid({ data }) {
         </div>
         {runtime.last_round_reason && (
           <div className="telemetry-card__meta" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-            {resolveOperationalReason(runtime.last_round_reason)}
+            {stale ? 'Verificação atrasada' : protectedPoll && runtime.last_round_reason === 'story_feed'
+              ? 'Story Feed · ' + formatTimestamp(runtime.last_round_at)
+              : resolveOperationalReason(runtime.last_round_reason)}
           </div>
         )}
         {runtime.last_dispatch_failure_at && (

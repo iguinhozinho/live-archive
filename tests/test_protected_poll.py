@@ -1,0 +1,45 @@
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from live_archive import protected_poll as p
+
+
+class ProtectedPollTest(unittest.TestCase):
+    def setUp(self):
+        self.capture = Mock(role="capture", enabled=True, proxy="", session_file=Path(__file__))
+        self.accounts = [self.capture, Mock(role="notification_only", session_file=Path("other"))]
+        self.enterContext(patch.object(p.m, "load_instagram_accounts", return_value=self.accounts))
+        self.pool = self.enterContext(patch.object(p, "AccountPool")).return_value
+        self.pool._is_disabled.return_value = self.pool._is_on_cooldown.return_value = False
+        self.client = self.enterContext(patch.object(p.m, "_event_client"))
+
+    def test_one_call(self):
+        request = self.client.return_value.private_request
+        request.return_value = {"status":"ok", "broadcast":{"id":123}}
+        self.assertEqual(p.check("99"), ("live", "story_feed", "123"))
+        self.client.assert_called_once_with(self.capture, {"feed/user/99/story/"})
+        request.assert_called_once_with("feed/user/99/story/")
+
+    def test_pause_and_multiple_accounts(self):
+        self.pool._is_on_cooldown.return_value = True
+        self.assertEqual(p.check("99")[0], "unavailable")
+        self.pool._is_on_cooldown.return_value = False
+        self.accounts.append(self.capture)
+        self.assertEqual(p.check("99")[0], "unavailable")
+        self.client.assert_not_called()
+
+    def test_rejections(self):
+        request = self.client.return_value.private_request
+        for message in ("challenge_required", "login_required", "429", "timeout"):
+            request.side_effect = RuntimeError(message)
+            self.assertNotEqual(p.check("99")[0], "offline")
+        self.assertEqual(request.call_count, 4)
+        self.assertEqual(self.pool.mark_auth_failed.call_count, 2)
+        self.pool.mark_rate_limited.assert_called_once()
+        self.pool.mark_cooldown.assert_called_once()
+
+    def test_empty_is_not_offline(self):
+        with self.assertRaises(ValueError):
+            p.identify({"status":"ok"}, "99")
+        self.assertIsNone(p.identify({"status":"ok","reel":None}, "99"))
