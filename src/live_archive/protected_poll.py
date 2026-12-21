@@ -51,14 +51,26 @@ def check(uid):
     if pool._is_disabled(account) or pool._is_on_cooldown(account):
         return "unavailable", "account_paused", None
     endpoint = f"feed/user/{uid}/story/"
+    stage = "restore"
     try:
         client = m._event_client(account, {endpoint})
+        stage = "request"
         data = client.private_request(endpoint)
-        if data.get("challenge") or data.get("checkpoint_url"):
+        stage = "response"
+        if isinstance(data, dict) and (data.get("challenge") or data.get("checkpoint_url")):
             pool.mark_auth_failed(account, scope="all", reason="challenge")
             return "unavailable", "challenge", None
+        if isinstance(data, dict) and data.get("status") != "ok":
+            if data.get("message") in ("login_required", "challenge_required", "checkpoint_required"):
+                reason = "auth_failed" if data["message"] == "login_required" else "challenge"
+                pool.mark_auth_failed(account, scope="all", reason=reason)
+                return "unavailable", reason, None
         bid = identify(data, uid)
     except Exception as exc:
+        print(f"stage={stage} error={type(exc).__name__} http={m._http_status_code(exc)}", flush=True)
+        if stage == "response" and isinstance(data, dict):
+            print("feed fields:", [key for key in ("status", "broadcast", "reel", "user", "items")
+                                  if key in data], "ok:", data.get("status") == "ok", flush=True)
         if m._is_rate_limit_error(exc):
             pool.mark_rate_limited(account)
             return "unavailable", "rate_limit", None
