@@ -1,9 +1,12 @@
 """Opt-in single-account story check for the isolated Compose installation."""
+import json
 import os
 import re
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from instagrapi import config as ig_config
 
 from live_archive import monitor as m
 from live_archive.account_pool import AccountPool
@@ -66,6 +69,21 @@ def _active_id(live, uid, grouped=False):
     return str(bid)
 
 
+def _feed_rejection(data):
+    if not isinstance(data, dict):
+        return None
+    codes = {str(data.get(k, "")).strip().lower() for k in ("message", "error_type")}
+    if data.get("challenge") or data.get("checkpoint_url") or data.get("two_factor_required") or codes & {
+        "challenge_required", "checkpoint_required", "two_factor_required", "feedback_required"
+    }:
+        return "challenge"
+    if codes & {"login_required", "user_has_logged_out"}:
+        return "auth_failed"
+    if codes & {"rate_limit_error", "rate_limit", "please_wait_few_minutes", "too_many_requests"}:
+        return "rate_limit"
+    return None
+
+
 def check(uid):
     accounts = m.load_instagram_accounts()
     captures = [a for a in accounts if a.enabled and a.role == "capture"]
@@ -84,23 +102,25 @@ def check(uid):
     try:
         client = m._event_client(account, {endpoint})
         stage = "request"
-        data = client.private_request(endpoint)
+        data = client.private_request(endpoint, params={
+            "supported_capabilities_new": json.dumps(ig_config.SUPPORTED_CAPABILITIES)
+        })
         stage = "response"
-        if isinstance(data, dict) and (data.get("challenge") or data.get("checkpoint_url")):
-            pool.mark_auth_failed(account, scope="all", reason="challenge")
-            return "unavailable", "challenge", None
-        if isinstance(data, dict) and data.get("status") != "ok":
-            if data.get("message") in ("login_required", "challenge_required", "checkpoint_required"):
-                reason = "auth_failed" if data["message"] == "login_required" else "challenge"
-                pool.mark_auth_failed(account, scope="all", reason=reason)
-                return "unavailable", reason, None
+        if _feed_rejection(data) or (isinstance(data, dict) and "error_title" in data):
+            raise ValueError("feed rejected")
         bid = identify(data, uid)
     except Exception as exc:
         print(f"stage={stage} error={type(exc).__name__} http={m._http_status_code(exc)}", flush=True)
         if stage == "response" and isinstance(data, dict):
             print("feed fields:", [key for key in ("status", "broadcast", "broadcasts", "reel", "user", "items")
                                   if key in data], "ok:", data.get("status") == "ok", flush=True)
-        if m._is_rate_limit_error(exc):
+        # The SDK stores JSON before raising ClientError, even on HTTP 200.
+        body = data if stage == "response" else getattr(client, "last_json", None) if stage == "request" else None
+        reason = _feed_rejection(body)
+        if reason in ("auth_failed", "challenge"):
+            pool.mark_auth_failed(account, scope="all", reason=reason)
+            return "unavailable", reason, None
+        if reason == "rate_limit" or m._is_rate_limit_error(exc):
             pool.mark_rate_limited(account)
             return "unavailable", "rate_limit", None
         if m._is_challenge_response(exc) or m._is_auth_rejection_error(exc):
@@ -111,8 +131,11 @@ def check(uid):
         if code and 400 <= code < 500:
             pool.mark_auth_failed(account, scope="all", reason="manual_review")
             return "unavailable", "http_rejected", None
-        pool.mark_cooldown(account, 30, "story_inconclusive")
-        return "unknown", "story_inconclusive", None
+        reason = "story_inconclusive"
+        if isinstance(body, dict) and (body.get("status") == "fail" or "error_title" in body):
+            reason = "story_api_error"
+        pool.mark_cooldown(account, 30, reason)
+        return "unknown", reason, None
     status = "live" if bid else "offline"
     pool.record_check(account, status, "story_feed")
     return status, "story_feed", bid

@@ -31,6 +31,13 @@ export function resolveOperationalReason(reason) {
   if (!raw) return 'Aguardando detalhes da verificação'
   const normalized = raw.toLowerCase()
 
+  if (normalized === 'story_api_error') {
+    return 'O Instagram retornou um erro na consulta. Pausa de 30 minutos para proteger a conta.'
+  }
+  if (normalized === 'story_inconclusive') {
+    return 'Resposta inconclusiva. Nova consulta após a pausa de 30 minutos.'
+  }
+
   if (normalized.includes('web_http_401_unclassified') || normalized.includes('http 401')) {
     return 'A consulta foi recusada (HTTP 401); isso, sozinho, não confirma que a sessão expirou.'
   }

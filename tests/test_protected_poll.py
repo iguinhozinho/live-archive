@@ -34,7 +34,23 @@ class ProtectedPollTest(unittest.TestCase):
         request.return_value = {"status":"ok", "broadcast":{"id":123}}
         self.assertEqual(p.check("99"), ("live", "story_feed", "123"))
         self.client.assert_called_once_with(self.capture, {"feed/user/99/story/"})
-        request.assert_called_once_with("feed/user/99/story/")
+        request.assert_called_once_with("feed/user/99/story/", params={
+            "supported_capabilities_new": p.json.dumps(p.ig_config.SUPPORTED_CAPABILITIES)
+        })
+
+    def test_http_200_error_body(self):
+        from instagrapi.exceptions import ClientError
+        client = self.client.return_value
+        for code, expected in (("challenge_required", "challenge"), ("login_required", "auth_failed"),
+                               ("rate_limit_error", "rate_limit"), ("unknown", "story_api_error")):
+            client.last_json = {"status": "fail", "error_type": code, "broadcast": {"id": 123}}
+            client.private_request.side_effect = ClientError(response=Mock(status_code=200))
+            status, reason, bid = p.check("99")
+            self.assertEqual(reason, expected)
+            self.assertNotEqual(status, "offline")
+            self.assertIsNone(bid)
+        self.assertEqual(client.private_request.call_count, 4)
+        self.pool.mark_cooldown.assert_called_once_with(self.capture, 30, "story_api_error")
 
     def test_pause_and_multiple_accounts(self):
         self.pool._is_on_cooldown.return_value = True
