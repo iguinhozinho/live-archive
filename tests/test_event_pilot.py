@@ -148,3 +148,18 @@ class PilotTests(unittest.TestCase):
             self.assertFalse(get.call_args.kwargs["allow_redirects"])
             response.status_code = 200
             self.assertEqual(media.checked_manifest(url), url)
+
+    def test_health_requires_recent_delivery_confirmation(self):
+        from live_archive import fbns_status
+        with patch.object(fbns_status, "HEARTBEAT_PATH", self.path):
+            for status, confirmed, age, expected in (
+                ("connected", False, 1, False), ("authenticated", False, 1, False),
+                ("connected", True, 180, False), ("connected", True, 1, True),
+            ):
+                self.path.write_text(json.dumps(dict(status=status,
+                    timestamp=(fbns_status.time.time()-age)*1000,
+                    details={"push_registration_confirmed": confirmed})))
+                self.assertEqual(fbns_status.read_fbns_health()["active"], expected)
+            self.path.with_name("realtime.json").write_text(json.dumps({
+                "status": "sync_failed", "details": {"http_status": 400, "body": "private"}}))
+            self.assertEqual(fbns_status.realtime_summary(), "Direct: falha na sincronização (HTTP 400)")

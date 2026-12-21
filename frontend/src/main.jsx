@@ -655,6 +655,7 @@ function TelemetryGrid({ data }) {
         {data?.fbns_reason && (
           <div className="telemetry-card__meta" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
             {resolveFbnsReason(data.fbns_reason)}
+            {pushOnly && data.realtime_summary && <div>{data.realtime_summary}</div>}
           </div>
         )}
       </div>

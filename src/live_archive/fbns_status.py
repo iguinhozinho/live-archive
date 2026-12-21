@@ -6,10 +6,32 @@ from pathlib import Path
 from typing import Any
 
 HEARTBEAT_PATH = Path("/tmp/ipc/fbns_heartbeat.json")
-ACTIVE_STATUSES = {"authenticated", "triggering_download"}
+REASONS = {
+    "state_missing": "Falta o registro FBNS. Nenhum aviso chega por esta conexão.",
+    "state_incompatible": "O registro FBNS não corresponde à conta de avisos.",
+    "session_missing": "Sessão da conta de avisos ausente.",
+    "session_unverified": "Não foi possível validar os dados locais da sessão.",
+    "provision_incomplete": "Registro FBNS incompleto. Confira a última etapa antes de prosseguir.",
+}
 
 
-def read_fbns_health(max_age_seconds: int = 600) -> dict[str, Any]:
+def realtime_summary():
+    try:
+        data = json.loads(HEARTBEAT_PATH.with_name("realtime.json").read_text())
+        status = data.get("status")
+        if status == "sync_failed":
+            code = data.get("details", {}).get("http_status")
+            return "Direct: falha na sincronização" + (f" (HTTP {code})" if type(code) is int and 100 <= code < 600 else "")
+        if status == "rejected":
+            return "Direct: acesso recusado"
+        if status == "connected" and 0 <= time.time() - data["timestamp"]/1000 <= 60:
+            return "Direct: em observação, sem gravação"
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return "Direct: observador parado"
+
+
+def read_fbns_health(max_age_seconds: int = 120) -> dict[str, Any]:
     """Converte o heartbeat do listener em um estado operacional honesto."""
     if not HEARTBEAT_PATH.exists():
         return {
@@ -27,13 +49,15 @@ def read_fbns_health(max_age_seconds: int = 600) -> dict[str, Any]:
             "reason": f"heartbeat invalido: {exc}",
             "color": "orange",
         }
+    if not isinstance(payload, dict) or type(payload.get("timestamp")) not in (int, float):
+        return dict(state="degradado", active=False, reason="heartbeat invalido", color="orange")
     status = str(payload.get("status") or "").strip()
     details = payload.get("details") if isinstance(payload.get("details"), dict) else {}
     timestamp = float(payload.get("timestamp") or 0) / 1000
-    age = max(0, time.time() - timestamp) if timestamp else None
+    age = time.time() - timestamp if timestamp else None
     push_registration_confirmed = details.get("push_registration_confirmed") is True
     is_connected_and_ready = status == "connected" and push_registration_confirmed
-    if (status in ACTIVE_STATUSES or is_connected_and_ready) and age is not None and age <= max_age_seconds:
+    if is_connected_and_ready and age is not None and 0 <= age <= max_age_seconds:
         return {
             "state": "ativo",
             "active": True,
@@ -43,12 +67,16 @@ def read_fbns_health(max_age_seconds: int = 600) -> dict[str, Any]:
             "listener_status": status,
         }
     reason = str(details.get("reason") or status or "sem status")
-    if status == "connected" and not push_registration_confirmed:
+    if age is None or not 0 <= age <= max_age_seconds:
+        state, label = "degradado", "Sem sinal recente do listener."
+    elif reason in REASONS:
+        state, label = "degradado", REASONS[reason]
+    elif status == "connected" and not push_registration_confirmed:
         state, label = "degradado", "MQTT conectado, mas registro de push sem confirmacao"
     elif reason == "missing_credentials":
         state, label = "nao configurado", "credencial FBNS nao configurada"
     elif reason == "notification_session_rejected":
-        state, label = "degradado", "sessao da conta de notificacoes rejeitada; polling segue ativo"
+        state, label = "degradado", "sessao da conta de notificacoes rejeitada"
     elif reason in {"private_client_rejected_session", "private_client_rejected"}:
         state, label = "degradado", "cliente privado rejeitou a sessao"
     elif reason == "push_registration_rejected":
@@ -71,3 +99,9 @@ def read_fbns_health(max_age_seconds: int = 600) -> dict[str, Any]:
         "age_seconds": age,
         "listener_status": status,
     }
+
+
+if __name__ == "__main__":
+    health = read_fbns_health()
+    print(health["reason"])
+    raise SystemExit(0 if health["active"] else 1)

@@ -67,16 +67,16 @@ export function resolveFbnsReason(reason) {
     'push conectado': 'Conectado; notificações disponíveis.',
     'heartbeat ausente': 'Sem sinal recente do listener de notificações.',
     'mqtt conectado, mas registro de push sem confirmacao': 'Conectado, mas sem confirmação de notificações.',
-    'credencial fbns nao configurada': 'Credencial de notificações não configurada. O polling continua ativo.',
-    'sessao da conta de notificacoes rejeitada; polling segue ativo': 'A sessão da conta de notificações foi recusada. O polling continua ativo.',
+    'credencial fbns nao configurada': 'Credencial de notificações não configurada.',
+    'sessao da conta de notificacoes rejeitada': 'A sessão da conta de notificações foi recusada.',
     'cliente privado rejeitou a sessao': 'O cliente do listener recusou a sessão. Isso não confirma que o cookie do navegador expirou.',
-    'cliente privado rejeitou o registro de push': 'O listener não conseguiu registrar notificações; o polling continua ativo.',
+    'cliente privado rejeitou o registro de push': 'O listener não conseguiu registrar notificações.',
     'servidor fbns rejeitou as credenciais de notificacao': 'O serviço de notificações recusou as credenciais configuradas.',
     'registro fbns sem confirmacao; sem nova tentativa automatica': 'O registro de notificações não foi confirmado; nenhuma tentativa automática será feita.',
     'estado mqtt passivo ausente ou incerto; login/registro automatico desativado': 'Não foi possível confirmar o estado das notificações; o login automático está desativado.',
-    'conexao fbns indisponivel': 'Conexão do listener indisponível; o polling continua ativo.',
+    'conexao fbns indisponivel': 'Conexão do listener indisponível.',
     connecting: 'Conectando ao serviço de notificações.',
-    connection_failed: 'Conexão do listener indisponível; o polling continua ativo.',
+    connection_failed: 'Conexão do listener indisponível.',
   }
   if (map[normalized]) return map[normalized]
   if (normalized.startsWith('heartbeat invalido')) return 'O listener enviou um estado inválido. Consulte os eventos recentes.'

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import socket
 import shutil
@@ -337,14 +336,12 @@ def _check_ipc_socket() -> bool:
 
     if os.path.exists(heartbeat_path):
         try:
-            payload = json.loads(open(heartbeat_path, "r", encoding="utf-8").read())
-            status = str(payload.get("status", ""))
-            timestamp = float(payload.get("timestamp", 0)) / 1000
-            age = time.time() - timestamp
-            if status in {"authenticated", "connected", "triggering_download"} and age <= 600:
-                _ok(f"heartbeat FBNS recente: status={status}, idade={age:.0f}s")
+            from live_archive.fbns_status import read_fbns_health
+            health = read_fbns_health()
+            if health["active"]:
+                _ok("FBNS com entrega confirmada e sinal recente")
             else:
-                message = f"heartbeat FBNS indica problema: status={status}, idade={age:.0f}s"
+                message = "FBNS: " + health["reason"]
                 if fbns_required:
                     _fail(message)
                     return False

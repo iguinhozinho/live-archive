@@ -245,6 +245,7 @@ def get_disk_space() -> dict[str, str]:
 def get_api_data() -> dict[str, object]:
     """Payload consumido pelo React sem expor credenciais ou comandos."""
     status, status_color = get_service_status()
+    from live_archive.fbns_status import realtime_summary
     fbns_status, fbns_color, fbns_reason = get_fbns_status()
     try:
         from live_archive.dashboard_accounts import list_accounts
@@ -267,6 +268,7 @@ def get_api_data() -> dict[str, object]:
         "status": status,
         "status_color": status_color,
         "fbns_status": fbns_status,
+        "realtime_summary": realtime_summary(),
         "fbns_color": fbns_color,
         "fbns_reason": fbns_reason,
         "push_only": os.getenv("FBNS_ONLY", "").lower() in {"true", "1", "yes"},
