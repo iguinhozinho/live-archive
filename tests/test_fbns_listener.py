@@ -250,6 +250,19 @@ class FbnsListenerTests(unittest.TestCase):
         self.assertEqual(connect.call_count, 3)
         self.assertEqual(reason, "fbns_credentials_rejected")
 
+    def test_missing_identity_before_registration(self):
+        with patch.multiple(listener, AUTH_STATE_FILE=Mock(),
+                            resolve_notification_session=Mock(return_value=(Mock(), "test")),
+                            _session_fingerprint=Mock(), _account_fingerprint=Mock(),
+                            _read_auth_state=Mock(return_value={}), _make_client=Mock()):
+            listener.AUTH_STATE_FILE.exists.return_value = False
+            path, _ = listener.resolve_notification_session()
+            path.read_text.return_value = '{"uuids":{"phone_id":"test"}}'
+            self.assertEqual(listener.listen()[0], "device_identity_missing")
+            path.read_text.return_value = '{"uuids":{"phone_id":"a","uuid":"b","android_device_id":"c"}}'
+            self.assertEqual(listener.listen()[0], "state_missing")
+            listener._make_client.assert_not_called()
+
     def test_listener_source_has_no_authenticated_or_registration_http_calls(self):
         source = Path(listener.__file__).read_text(encoding="utf-8")
         for forbidden in (

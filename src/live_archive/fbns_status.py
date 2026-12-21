@@ -7,6 +7,7 @@ from typing import Any
 
 HEARTBEAT_PATH = Path("/tmp/ipc/fbns_heartbeat.json")
 REASONS = {
+    "device_identity_missing": "Avisos inativos. Falta a identidade do dispositivo na sessão de avisos. Só o cookie não basta para registrar o push.",
     "state_missing": "Falta o registro FBNS. Nenhum aviso chega por esta conexão.",
     "state_incompatible": "O registro FBNS não corresponde à conta de avisos.",
     "session_missing": "Sessão da conta de avisos ausente.",

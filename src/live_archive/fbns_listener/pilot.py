@@ -60,8 +60,7 @@ def restore(endpoint):
     fp = l._session_fingerprint(path)
     owner = l._account_fingerprint(path)
     settings = json.loads(path.read_text(encoding="utf8"))
-    if endpoint == "push/register/" and not all((settings.get("uuids") or {}).get(k)
-                                                 for k in ("phone_id", "uuid", "android_device_id")):
+    if endpoint == "push/register/" and l.missing_device_fields(settings):
         raise ValueError("missing persistent device identity")
     if settings.get("proxy"):
         raise ValueError("proxy disabled")
@@ -120,7 +119,8 @@ def diagnose():
         path, label = l.resolve_notification_session()
         result["session"] = "unverified"
         settings = json.loads(path.read_text(encoding="utf8"))
-        result["device_saved"] = bool((settings.get("uuids") or {}).get("phone_id"))
+        result["missing_device_fields"] = l.missing_device_fields(settings)
+        result["device_saved"] = not result["missing_device_fields"]
         state = l._read_auth_state(l.AUTH_STATE_FILE, l._session_fingerprint(path),
                                    l._account_fingerprint(path), label)
         auth = state.get("fbns_auth") or {}
@@ -143,7 +143,7 @@ def diagnose():
                 "connected", "connecting", "degraded", "rejected", "sync_failed", "disconnected", "connection_failed"
             ) else "unknown"
             if metrics.get("reason") in ("session_missing", "session_unverified", "state_incompatible",
-                                          "state_missing", "provision_incomplete", "fbns_credentials_rejected",
+                                          "state_missing", "device_identity_missing", "provision_incomplete", "fbns_credentials_rejected",
                                           "push_registration_uncertain"):
                 result[path.stem]["reason"] = metrics["reason"]
             result[path.stem]["connected"] = (heartbeat.get("status") == "connected" or

@@ -377,6 +377,12 @@ def run():
             time.sleep(60)
 
 
+def missing_device_fields(settings):
+    device = settings.get("uuids") or {}
+    return [key for key in ("phone_id", "uuid", "android_device_id")
+            if not isinstance(device.get(key), str) or not device[key].strip()]
+
+
 def listen():
     reason = "session_missing"
     try:
@@ -388,6 +394,10 @@ def listen():
         state = _read_auth_state(AUTH_STATE_FILE, fingerprint, account_fingerprint, account_label,
                                  ALLOW_LEGACY_STATE_MIGRATION)
         if not state:
+            if reason == "state_missing":
+                settings = json.loads(session_path.read_text(encoding="utf8"))
+                if missing_device_fields(settings):
+                    return "device_identity_missing", {}
             return reason, {}
         if state.get("stage") in ("auth_rejected", "http_rejected"):
             return "fbns_credentials_rejected", {}
