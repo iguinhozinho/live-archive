@@ -6,6 +6,21 @@ from live_archive import protected_poll as p
 
 
 class ProtectedPollTest(unittest.TestCase):
+    def test_grouped_broadcasts(self):
+        live = dict(id=123, broadcast_status="active", broadcast_owner={"pk":99})
+        other = dict(live, id=456, broadcast_owner={"pk":88})
+        for group in ([other, live], {"a":other, "b":live}, live):
+            self.assertEqual(p.identify(dict(status="ok", broadcasts=group), "99"), "123")
+        for item in (dict(live, id=789), dict(live, broadcast_owner={})):
+            with self.assertRaises(ValueError):
+                p.identify(dict(status="ok", broadcasts=[live, item]), "99")
+        for status in ("preview", "replay", "ended"):
+            self.assertIsNone(p.identify(dict(status="ok", broadcasts=[other, dict(live, broadcast_status=status)]), "99"))
+
+    def test_no_arbitrary_url_id(self):
+        with self.assertRaises(ValueError):
+            p.identify(dict(status="ok", broadcast={"url":"https://example.org/123.jpg"}), "99")
+
     def setUp(self):
         self.capture = Mock(role="capture", enabled=True, proxy="", session_file=Path(__file__))
         self.accounts = [self.capture, Mock(role="notification_only", session_file=Path("other"))]

@@ -19,19 +19,48 @@ INTERVAL = 600
 def identify(payload, uid):
     if not isinstance(payload, dict) or payload.get("status") != "ok":
         raise ValueError("unrecognized response")
-    live = payload.get("broadcast")
-    if not live:
-        if "reel" not in payload and "broadcast" not in payload:
-            raise ValueError("missing feed")
+    if not any(key in payload for key in ("broadcast", "broadcasts", "reel")):
+        raise ValueError("missing feed")
+    group = payload.get("broadcasts", [])
+    if isinstance(group, dict):
+        group = [group] if "broadcast_status" in group else list(group.values())
+    if not isinstance(group, list):
+        raise ValueError("invalid broadcasts")
+    candidates = set()
+    if payload.get("broadcast") is not None:
+        bid = _active_id(payload["broadcast"], uid)
+        if bid:
+            candidates.add(bid)
+    for item in group:
+        bid = _active_id(item, uid, grouped=True)
+        if bid:
+            candidates.add(bid)
+    if len(candidates) > 1:
+        raise ValueError("conflicting broadcasts")
+    return next(iter(candidates), None)
+
+
+def _active_id(live, uid, grouped=False):
+    if not isinstance(live, dict):
+        raise ValueError("invalid broadcast")
+    status = str(live.get("broadcast_status", "" if grouped else "active")).lower()
+    if status in ("ended", "stopped", "post_live", "replay", "preview", "inactive"):
         return None
     owner = live.get("broadcast_owner") or live.get("owner") or {}
-    if str(owner.get("pk") or owner.get("id") or uid) != uid:
-        raise ValueError("owner mismatch")
-    if str(live.get("broadcast_status", "active")).lower() in ("ended", "stopped", "post_live"):
+    owner_id = owner.get("pk") or owner.get("id") or live.get("broadcast_owner_id")
+    if grouped and owner_id and str(owner_id) != uid:
         return None
+    if (grouped or owner_id is not None) and str(owner_id) != uid:
+        raise ValueError("owner mismatch")
+    if status not in ("active", "live"):
+        raise ValueError("unknown broadcast status")
     bid = live.get("broadcast_id") or live.get("id") or live.get("live_broadcast_id")
     if not bid:
-        bid = Path(urlsplit(m._extract_live_identifier(live) or "").path).stem
+        for key in ("dash_abr_playback_url", "dash_playback_url", "dash_live_predictive_playback_url"):
+            path = Path(urlsplit(live.get(key) or "").path)
+            if path.suffix == ".mpd" and path.stem.isdecimal():
+                bid = path.stem
+                break
     if not re.fullmatch("[0-9]{1,24}", str(bid)):
         raise ValueError("missing broadcast id")
     return str(bid)
@@ -69,7 +98,7 @@ def check(uid):
     except Exception as exc:
         print(f"stage={stage} error={type(exc).__name__} http={m._http_status_code(exc)}", flush=True)
         if stage == "response" and isinstance(data, dict):
-            print("feed fields:", [key for key in ("status", "broadcast", "reel", "user", "items")
+            print("feed fields:", [key for key in ("status", "broadcast", "broadcasts", "reel", "user", "items")
                                   if key in data], "ok:", data.get("status") == "ok", flush=True)
         if m._is_rate_limit_error(exc):
             pool.mark_rate_limited(account)
