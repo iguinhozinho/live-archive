@@ -121,6 +121,31 @@ class PilotTests(unittest.TestCase):
         client.private_request.assert_not_called()
         self.assertEqual(client.realtime_on.call_count, 10)
 
+    def test_transport_reconnect_is_capped_and_does_not_resync(self):
+        client = l.Client()
+        client.realtime_on = Mock(wraps=client.realtime_on)
+        client.realtime_connect = Mock()
+        client.realtime_read_once = Mock(side_effect=[ConnectionError()] * 6 + [KeyboardInterrupt()])
+        rt = client.realtime_connect.return_value
+        rt.direct_subscribe.return_value = {"seq_id": 8, "snapshot_at_ms": 50}
+        with patch.object(observer.time, "sleep") as sleep, self.assertRaises(KeyboardInterrupt):
+            observer.observe(client, "", attempts=None)
+        rt.direct_subscribe.assert_called_once_with(amount=1)
+        rt.iris_subscribe.assert_called_with(seq_id=8, snapshot_at_ms=50)
+        self.assertEqual(client.realtime_connect.call_count, 7)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [10,20,40,80,160,300])
+
+    def test_sync_http_rejection_stops_without_retry(self):
+        from requests import HTTPError
+        client = l.Client()
+        client.realtime_on = Mock(wraps=client.realtime_on)
+        client.realtime_connect = Mock()
+        client.realtime_connect.return_value.direct_subscribe.side_effect = HTTPError(response=Mock(status_code=400))
+        with patch.object(observer.time, "sleep") as sleep, self.assertRaises(HTTPError):
+            observer.observe(client, "", attempts=None)
+        client.realtime_connect.assert_called_once()
+        sleep.assert_not_called()
+
     def test_realtime_rejection(self):
         client = Mock()
         client.realtime_connect.side_effect = ConnectionError("Realtime MQTT connect failed: 5")

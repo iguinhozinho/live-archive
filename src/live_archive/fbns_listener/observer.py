@@ -73,7 +73,7 @@ def channel_signal(payload, allowed, targets, now):
     return dict(event="LIVE_START", target=owner, live_identifier=bid)
 
 
-def observe(client, allowed, attempts=4, *, forward=False):
+def observe(client, allowed, attempts=None, *, forward=False):
     cursor = {}
     metrics = {"reconnects": 0}
     if forward:
@@ -113,7 +113,8 @@ def observe(client, allowed, attempts=4, *, forward=False):
                 except Exception as exc:
                     print(json.dumps({"delivery_error": type(exc).__name__}), flush=True)
 
-    for attempt in range(attempts):
+    attempt = 0
+    while attempts is None or attempt < attempts:
         metrics["reconnects"] = attempt
         syncing = False
         try:
@@ -152,13 +153,15 @@ def observe(client, allowed, attempts=4, *, forward=False):
                 metrics["http_status"] = code
             print(json.dumps({"stage": stage, "http_status": metrics.get("http_status")}), flush=True)
             report(stage)
-            if terminal or syncing or not isinstance(exc, (OSError, EOFError)) or attempt + 1 == attempts:
+            if terminal or syncing or not isinstance(exc, (OSError, EOFError)):
                 raise
         finally:
             with contextlib.suppress(Exception):
                 client.realtime_disconnect()
             client.realtime = None
-        time.sleep(10 * 2**attempt)
+        delay = min(300, 10 * 2 ** min(attempt, 5))
+        attempt += 1
+        time.sleep(delay)
 
 
 def options(argv, env, targets):
@@ -192,6 +195,6 @@ if __name__ == "__main__":
     try:
         with exclusive(l.HEARTBEAT_FILE.with_name("realtime.json")):
             client, _ = restore("direct_v2/inbox/")
-            observe(client, args.thread, 1 if args.once else 4, forward=args.forward_live)
+            observe(client, args.thread, 1 if args.once else None, forward=args.forward_live)
     except Exception as exc:
         raise SystemExit(type(exc).__name__) from None
