@@ -97,6 +97,10 @@ class PilotTests(unittest.TestCase):
         def extract(thread="99", **changes):
             return observer.channel_signal({"message": dict(msg, **changes)}, thread, ["creator"], 1700000005)
         self.assertEqual(extract(), dict(event="LIVE_START", target="creator", live_identifier="456"))
+        inbox = dict(msg, path=msg["path"].replace("/threads/", "/inbox/threads/"))
+        self.assertEqual(observer.channel_signal(inbox, "99", ["creator"], 1700000005, "thread_update"),
+                         dict(event="LIVE_START", target="creator", live_identifier="456"))
+        self.assertIsNone(observer.channel_signal(inbox, "98", ["creator"], 1700000005, "thread_update"))
         self.assertIsNone(extract("98"))
         self.assertIsNone(extract(""))
         for change in (dict(op="replace"), dict(timestamp=1600000000), dict(item_id="9"),

@@ -39,12 +39,15 @@ def describe(event, payload, allowed, targets):
                 target=bool(accepted and (matches or (owner and bid))))
 
 
-def channel_signal(payload, allowed, targets, now):
+def channel_signal(payload, allowed, targets, now, event="message"):
     """Only fresh, newly added items with a single explicit live identity."""
-    msg = payload.get("message") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        return None
+    msg = payload.get("message") if event == "message" else payload
     if not isinstance(msg, dict) or msg.get("op") != "add" or not allowed:
         return None
-    path = re.fullmatch(r"/direct_v2/threads/([0-9]+)/items/([0-9]+)", str(msg.get("path")))
+    path = re.fullmatch(r"/direct_v2/(?:inbox/)?threads/([0-9]+)/items/([0-9]+)",
+                        str(msg.get("path")))
     if not path or str(msg.get("item_id")) != path[2]:
         return None
     row = describe("message", payload, allowed, targets)
@@ -101,11 +104,11 @@ def observe(client, allowed, attempts=None, *, forward=False):
         if row["target"]:
             metrics["last_match"] = metrics["last_event"]
         print(json.dumps(row), flush=True)
-        if event == "message" and row["thread_tag"] and row["player"]:
-            if channel_signal(payload, row["thread_tag"], l.TARGETS, metrics["last_event"]):
+        if event in ("message", "thread_update") and row["thread_tag"] and row["player"]:
+            if channel_signal(payload, row["thread_tag"], l.TARGETS, metrics["last_event"], event):
                 metrics.update(candidate=row["thread_tag"], candidate_at=metrics["last_event"])
-        if enabled and event == "message":
-            signal = channel_signal(payload, thread, l.TARGETS, metrics["last_event"])
+        if enabled and event in ("message", "thread_update"):
+            signal = channel_signal(payload, thread, l.TARGETS, metrics["last_event"], event)
             if signal:
                 from live_archive.fbns_listener import delivery
                 try:
